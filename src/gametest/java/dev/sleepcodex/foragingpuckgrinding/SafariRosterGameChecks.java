@@ -87,10 +87,10 @@ final class SafariRosterGameChecks {
                 for (int i = 1; i < group.expected(); i++) catchOne(name, i % 2 == 1);
                 if (!Integer.valueOf(1).equals(located(run, species)) || caught(run, name) != group.expected() - 1)
                     throw new AssertionError(name + " should have one located creature left: " + located(run, species));
-                // Missing panel: a quota still owed reads "3/4 · 1 located"; a done species stays under "also here".
+                // Missing panel in Unique mode: one catch per species is done, so there is no "3/4" quota part;
+                // the species stays under "also here" with its located count.
                 String row = hud(run, species);
-                String expectedRow = species.getQuota() > 1 && species.getQuota() > group.expected() - 1
-                        ? (group.expected() - 1) + "/" + species.getQuota() + " · 1 located" : "1 located";
+                String expectedRow = "1 located";
                 if (!row.equals(expectedRow)) throw new AssertionError(name + " HUD expected " + expectedRow + " but displayed " + row);
                 catchOne(name, true);
                 if (caught(run, name) != group.expected())
