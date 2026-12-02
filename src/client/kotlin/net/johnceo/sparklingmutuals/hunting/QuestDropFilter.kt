@@ -1,7 +1,9 @@
 // Hunting Helper: quest-item filter for Sparkling Mutuals' floor-drop highlights (see docs/SM-UPSTREAM.md).
 package net.johnceo.sparklingmutuals.hunting
 
+import net.johnceo.sparklingmutuals.safari.SafariMode
 import net.johnceo.sparklingmutuals.safari.SafariTracking
+import net.johnceo.sparklingmutuals.safari.completion.SafariFullClear
 import net.johnceo.sparklingmutuals.safari.resources.FloorDropType
 
 /**
@@ -23,6 +25,12 @@ object QuestDropFilter {
         FloorDropType.WORM to 3, FloorDropType.BERRY to 3, FloorDropType.SEEDS to 3,
         FloorDropType.INCENSE to 4, FloorDropType.ICEBREAKER to 1)
 
+    /**
+     * Uniques mode needs one Gimmiegold and one Troodon, so one Shining Coin / Icebreaker is enough: done once one was
+     * held or picked up this run (it may already be used up) or once its creature is caught.
+     */
+    private val uniqueSingles = mapOf(FloorDropType.COIN to "Gimmiegold", FloorDropType.ICEBREAKER to "Troodon")
+
     fun quest(type: FloorDropType) = type == FloorDropType.COIN || type in caps
 
     /** Whether a trade item name ("Lime Gem", "a Yogi Berry", "Bags of Seeds") is this floor drop. */
@@ -38,8 +46,10 @@ object QuestDropFilter {
      * The filter decision for one drop: true forces a highlight (a trade wants it), false hides it, null leaves the
      * decision to Sparkling Mutuals' own floor-drop rules.
      */
-    fun decide(type: FloorDropType, questOnly: Boolean, hideCollected: Boolean, collected: Int, tradeItems: Collection<String>): Boolean? {
+    fun decide(type: FloorDropType, questOnly: Boolean, hideCollected: Boolean, collected: Int, tradeItems: Collection<String>,
+               uniqueDone: Boolean = false): Boolean? {
         if (wantedByTrade(type, tradeItems)) return true
+        if (uniqueDone && type in uniqueSingles) return false
         if (questOnly && !quest(type)) return false
         val cap = caps[type]
         if (hideCollected && cap != null && collected >= cap) return false
@@ -49,9 +59,14 @@ object QuestDropFilter {
     /** [decide] with the live settings, run ledger and tracked trades. */
     fun decide(type: FloorDropType): Boolean? {
         val trades = if (HuntingOutput.trades()) TraderWatch.found().map { it.item() } else emptyList()
-        if (!HuntingConfig.questItemsOnly && !HuntingConfig.hideCollectedQuestItems && trades.isEmpty()) return null
-        val collected = SafariTracking.ledger.current?.resources?.discoveredCount(type) ?: 0
-        return decide(type, HuntingConfig.questItemsOnly, HuntingConfig.hideCollectedQuestItems, collected, trades)
+        val resources = SafariTracking.ledger.current?.resources
+        val uniqueDone = SafariFullClear.mode == SafariMode.UNIQUE && uniqueSingles[type]?.let { creature ->
+            (resources?.heldCount(type) ?: 0) > 0 || (resources?.discoveredCount(type) ?: 0) > 0 ||
+                (SafariTracking.ledger.current?.captureProgress(creature) ?: 0) > 0
+        } == true
+        if (!HuntingConfig.questItemsOnly && !HuntingConfig.hideCollectedQuestItems && trades.isEmpty() && !uniqueDone) return null
+        val collected = resources?.discoveredCount(type) ?: 0
+        return decide(type, HuntingConfig.questItemsOnly, HuntingConfig.hideCollectedQuestItems, collected, trades, uniqueDone)
     }
 
     /** Writes the two settings; true when they changed. */

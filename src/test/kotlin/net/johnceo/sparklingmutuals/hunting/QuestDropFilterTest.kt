@@ -61,4 +61,26 @@ class QuestDropFilterTest {
     fun `collected coins stay highlighted because every coin floor is Gimmiegold demand`() {
         assertEquals(null, QuestDropFilter.decide(COIN, true, true, 6, emptyList()))
     }
+
+    @Test fun `Uniques mode hides Shining Coins and Icebreakers once one was had or its creature is caught`() {
+        // uniqueDone is only set in Uniques mode: a coin / Icebreaker held or picked up this run, or Gimmiegold / Troodon caught.
+        assertEquals(false, QuestDropFilter.decide(COIN, false, false, 0, emptyList(), uniqueDone = true))
+        assertEquals(false, QuestDropFilter.decide(ICEBREAKER, false, false, 0, emptyList(), uniqueDone = true))
+        assertNull(QuestDropFilter.decide(COIN, false, false, 0, emptyList(), uniqueDone = false))
+        assertNull(QuestDropFilter.decide(INCENSE, false, false, 0, emptyList(), uniqueDone = true), "only coins and Icebreakers")
+        assertEquals(true, QuestDropFilter.decide(COIN, false, false, 0, listOf("Shining Coin"), uniqueDone = true), "a trade still wins")
+    }
+}
+
+class HuntingModePresetTest {
+    @Test fun `unique and fullclear commands set the hunting toggles for their mode`() {
+        HuntingConfig.resetForTests()
+        try {
+            assertNotNull(HuntingConfig.presetFor(net.johnceo.sparklingmutuals.safari.SafariMode.UNIQUE))
+            assertTrue(HuntingConfig.uniquesOnly && HuntingConfig.hideCollectedQuestItems)
+            assertNotNull(HuntingConfig.presetFor(net.johnceo.sparklingmutuals.safari.SafariMode.FULL_CLEAR))
+            assertFalse(HuntingConfig.uniquesOnly)
+            assertNull(HuntingConfig.presetFor(net.johnceo.sparklingmutuals.safari.SafariMode.SPARKLING), "Sparkling keeps the settings")
+        } finally { HuntingConfig.resetForTests() }
+    }
 }
