@@ -13,7 +13,7 @@ import net.johnceo.sparklingmutuals.safari.completion.SafariFullClear
  * Decorates SM's own missing list instead of drawing a second one. SM's rows, wording and completion states stay as
  * they are; on top of them:
  *
- * - **Quota rows** (Uniques only off): Gemzie, Troodon, Gazer and Scrappy stay listed until their roster quota, as
+ * - **Quota rows** (Uniques only off and not in Uniques mode, where one catch is done): Gemzie, Troodon, Gazer and Scrappy stay listed until their roster quota, as
  *   "Gazer 2/4", even where SM's mode already dropped them, and the "N left" title counts them. Where SM already shows
  *   its own counter (Full Clear's "3/4 captured", read from the same captureProgress with the same totals), SM's text
  *   is kept and no second counter is added. With Uniques only on, the species list is exactly SM's.
@@ -42,6 +42,8 @@ object MissingExtras {
     fun decorate(panel: HudPanel, biome: SafariBiome, source: HuntingCompletion.Source, options: Options,
                  mode: SafariMode, extraRow: HudRow? = null): HudPanel {
         if (mode == SafariMode.SPARKLING) return panel
+        // Uniques mode: one catch per species is done, so no "1/4" quota rows there either.
+        val options = if (mode == SafariMode.UNIQUE) options.copy(uniquesOnly = true) else options
         val speciesNames = biome.critters.map { it.name }.toSet()
         val smRows = panel.rows.filter { it.label in speciesNames }.associateBy { it.label }
         fun located(name: String) = if (!options.located) null

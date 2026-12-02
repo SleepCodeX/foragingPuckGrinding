@@ -70,19 +70,25 @@ class HuntingCompletionTest {
             SafariRoster.all.filter { HuntingCompletion.target(it, false) > 1 }.associate { it.name to it.quota })
     }
 
-    @Test fun `missing panel reads Gazer 2 of 4, then drops it at 4 of 4`() {
-        val run = FakeRun(mutableMapOf("Gazer" to 2, "Areita" to 1))
-        // SM's Unique list already dropped Gazer after one catch; the extras keep it until its quota.
+    @Test fun `Unique mode counts one catch as done, so Gazer 1 of 4 is never listed`() {
+        val run = FakeRun(mutableMapOf("Gazer" to 1, "Areita" to 1))
+        // SM's Unique list already dropped Gazer after one catch; the extras keep it dropped, toggle on or off.
         val sm = smUniquePanel(SafariBiome.HAUNTED, run)
         assertEquals("Haunted Biome — 8 left", sm.title)
-        val off = extras(sm, SafariBiome.HAUNTED, run, uniquesOnly = false)
+        assertSame(sm, extras(sm, SafariBiome.HAUNTED, run, uniquesOnly = false))
+        assertSame(sm, extras(sm, SafariBiome.HAUNTED, run, uniquesOnly = true))
+    }
+
+    @Test fun `outside Unique mode a dropped quota species reads Gazer 2 of 4 until its quota`() {
+        val run = FakeRun(mutableMapOf("Gazer" to 2, "Areita" to 1))
+        val sm = smUniquePanel(SafariBiome.HAUNTED, run)
+        val off = MissingExtras.decorate(sm, SafariBiome.HAUNTED, run, MissingExtras.Options(false, true, true), SafariMode.FULL_CLEAR)
         assertEquals("Haunted Biome — 9 left", off.title)
         assertEquals("2/4", off.rows.first { it.label == "Gazer" }.value)
         assertTrue(off.rows.none { it.label == "Areita" })
-        val on = extras(sm, SafariBiome.HAUNTED, run, uniquesOnly = true)
-        assertSame(sm, on, "Uniques only is exactly SM's list")
         run.caught["Gazer"] = 4
-        val full = extras(smUniquePanel(SafariBiome.HAUNTED, run), SafariBiome.HAUNTED, run, uniquesOnly = false)
+        val full = MissingExtras.decorate(smUniquePanel(SafariBiome.HAUNTED, run), SafariBiome.HAUNTED, run,
+            MissingExtras.Options(false, true, true), SafariMode.FULL_CLEAR)
         assertEquals("Haunted Biome — 8 left", full.title)
         assertTrue(full.rows.none { it.label == "Gazer" })
     }
@@ -165,7 +171,7 @@ class LocatedCreaturesTest {
         run.caught["Shyworm"] = 2; run.caught["Gemzie"] = 2
         assertEquals(1, HuntingCompletion.located(shyworm, run))
         val panel = extras(smUniquePanel(SafariBiome.CAVERN, run), SafariBiome.CAVERN, run, false)
-        assertEquals("2/3 · 1 located", panel.rows.first { it.label == "Gemzie" }.value)
+        assertEquals("1 located", panel.rows.first { it.label == "Gemzie" }.value, "Unique mode: one catch is done, no 2/3 quota")
         assertEquals("1 located", panel.rows.first { it.label == "Shyworm" }.value, "done, but still listed under also here")
         run.caught["Shyworm"] = 5
         assertEquals(0, HuntingCompletion.located(shyworm, run), "never negative")

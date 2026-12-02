@@ -22,6 +22,8 @@ object SparklingCommand {
     private fun mode(source: FabricClientCommandSource, selected: SafariMode): Int {
         SafariFullClear.select(selected)
         SafariFullClear.modeLines().forEach { source.sendFeedback(LocalChat.component(it)) }
+        // Hunting Helper: /unique and /fullclear also set the hunting toggles for that mode (hunting/HuntingConfig.kt).
+        net.johnceo.sparklingmutuals.hunting.HuntingConfig.presetFor(selected)?.let { source.sendFeedback(LocalChat.component(it)) }
         return 1
     }
     private fun open(screen: () -> Screen): Int {
