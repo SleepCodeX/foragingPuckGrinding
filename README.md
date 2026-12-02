@@ -43,9 +43,9 @@ Nametag matching ignores capitalization and Minecraft formatting. The tracker re
 
 ## Critter Safari (Sparkling Mutuals)
 
-Sparkling Mutuals 4.3.7 is compiled into Hunting Helper and is the Safari backend: run tracking, HUDs, ESP, banners, party sync, auto-entry, warping, history, achievements and Hunting Box valuation are SM's own. Its settings open in Hunting Helper's style from **/hh** (Safari modes, Hunting & journal, Visuals & ESP, HUD layout, Alerts, Capture tools, Party & sync, Miria contests, Run history, SkyBlock helpers), from **/hh safari** and from **/sm**. Every SM setting is read from SM's own metadata, so new upstream settings show up without UI changes. SM's history and update screens use the same charcoal palette, and the update check follows Hunting Helper's releases.
+Sparkling Mutuals 5.1.0 (the edition without the auto-updater) is compiled into Hunting Helper and is the Safari backend: run tracking, HUDs, ESP, banners, party sync, the Safari Party Finder, auto-entry, warping, history, achievements and Hunting Box valuation are SM's own. Its settings open in Hunting Helper's style from **/hh** (Safari modes, Hunting & journal, Visuals & ESP, HUD layout, Alerts, Capture tools, Party & sync, Miria contests, Run history, SkyBlock helpers), from **/hh safari** and from **/sm**. Every SM setting is read from SM's own metadata, so new upstream settings show up without UI changes. SM's history and update screens use the same charcoal palette, and the update check follows Hunting Helper's releases.
 
-Remove any standalone Sparkling Mutuals JAR from `mods` (the loader reports the conflict). `config/sparkling-mutuals` settings, history and PBs carry over. [Upstream source and local changes](docs/SM-UPSTREAM.md) · [Upstream feature guide](https://github.com/johnceoskyblock/sparkling-mutuals/tree/v4.3.7)
+Remove any standalone Sparkling Mutuals JAR from `mods` (the loader reports the conflict). `config/sparkling-mutuals` settings, history and PBs carry over. [Upstream source and local changes](docs/SM-UPSTREAM.md) · [Upstream feature guide](https://github.com/johnceoskyblock/sparkling-mutuals/tree/v5.1.0)
 
 ## Hunting features
 

@@ -1,3 +1,16 @@
+# Hunting Helper 1.8.0
+
+Sparkling Mutuals 5.1.0 is now built into Hunting Helper (the edition without the auto-updater). `/sm` commands and `config/sparkling-mutuals` settings, history and PBs carry over.
+
+- **Safari Party Finder.** Open `/sm partyfinder` or **Party → Interactions → Safari Party Finder** to browse or list a Safari party with a mode and Hotspot setting. Confirmed joins apply the listing's mode and can show new teammates' Safari cards in local chat. Only active finder requests are invited or accepted automatically.
+- **Party sync on SM's primary service.** Shared party sync now runs on Sparkling Mutuals' own primary host, with the backup taking over after sustained failures. Teammates need a client on the same service.
+- **Miria reward tracking.** Open Miria's reward summary to start tracking unclaimed contest rewards. You get a warning at 26/28 and a full reminder at 28/28; move it in `/sm gui`.
+- **Full-rewards entry protection.** At 28 unclaimed rewards the party is alerted and the leader's entry guard holds the next run until rewards are claimed.
+- **More from SM 5.x.** Per-critter glow and box controls, Safari splits, the Ubik's Cube cooldown, hotspot preferences, a custom Sparkling celebration editor, history recovery from logs and a Reset page (Advanced → Reset). Hotspot preferences, the celebration editor and Reset also work from Hunting Helper's settings screen.
+- **Unique mode counts one catch per species.** The missing panel no longer shows quota rows such as "1/4 Gazer" in Unique mode. Shining Coin and Icebreaker drops count as done once one is held, was picked up this run, or Gimmiegold or Troodon was caught. `/unique` also turns on Uniques only and Hide collected quest items; `/fullclear` turns Uniques only off so quotas count again. A Hunter trade that wants an item still keeps it highlighted.
+- The update check still follows Hunting Helper releases only. There is no auto-update or beta channel.
+- Sparkling Mutuals is now licensed LGPL-2.1-only. Its source in Hunting Helper keeps that license; Hunting Helper's own code stays MIT. [Upstream source and local changes](https://github.com/SleepCodeX/foragingPuckGrinding/blob/main/docs/SM-UPSTREAM.md)
+
 # Hunting Helper 1.7.2
 
 The settings menu and Puff timer use larger, semibold Nunito lettering. Labels render at your GUI scale, Safari descriptions wrap with more space, and compact run reports let you switch between catches and drops.
