@@ -22,6 +22,8 @@ import net.johnceo.sparklingmutuals.hunting.RecatchSpots;
 import net.johnceo.sparklingmutuals.hunting.TraderWatch;
 import net.johnceo.sparklingmutuals.safari.SafariAssist;
 import net.johnceo.sparklingmutuals.safari.SafariBiome;
+import net.johnceo.sparklingmutuals.safari.SafariMode;
+import net.johnceo.sparklingmutuals.safari.completion.SafariFullClear;
 import net.johnceo.sparklingmutuals.safari.SafariChatFilter;
 import net.johnceo.sparklingmutuals.safari.SafariRoster;
 import net.johnceo.sparklingmutuals.safari.SafariTracking;
@@ -98,13 +100,15 @@ final class HuntingGameChecks {
         c.runOnClient(client -> { visible(GAZER); hidden(GAZER); visible(share("Areita", "Moss")); });
         c.waitFor(client -> SafariTracking.INSTANCE.getRun() != null && SafariTracking.INSTANCE.getRun().count("Gazer") == 2);
         c.runOnClient(client -> {
+            // Unique mode: one catch per species is done, so there is no "2/4" quota row even with Uniques only off.
+            require(SafariFullClear.INSTANCE.getMode() == SafariMode.UNIQUE, "Expected Unique mode");
             HudPanel panel = missing();
-            expect(panel, "Gazer", "2/4");
+            expect(panel, "Gazer", "<absent>");
             expect(panel, "Areita", "<absent>");
-            require(panel.getTitle().equals("Haunted Biome — 9 left"), "Unexpected title " + panel.getTitle());
+            require(panel.getTitle().equals("Haunted Biome — 8 left"), "Unexpected title " + panel.getTitle());
         });
         c.waitTicks(6);
-        c.takeScreenshot("missing-panel-extras-gazer-2-of-4");
+        c.takeScreenshot("missing-panel-extras-unique-mode");
         c.runOnClient(client -> {
             HuntingConfig.INSTANCE.setUniquesOnly(true);
             expect(missing(), "Gazer", "<absent>");
@@ -115,9 +119,16 @@ final class HuntingGameChecks {
         c.runOnClient(client -> {
             HuntingConfig.INSTANCE.setUniquesOnly(false);
             visible(GAZER);
-            expect(missing(), "Gazer", "3/4");
-            hidden(share("Gazer", "Moss"));
             expect(missing(), "Gazer", "<absent>");
+            // Full Clear counts the quota; SM's own counter is kept and no second one is added.
+            SafariFullClear.INSTANCE.select(SafariMode.FULL_CLEAR);
+            try {
+                expect(missing(), "Gazer", "3/4 captured");
+                hidden(share("Gazer", "Moss"));
+                expect(missing(), "Gazer", "<absent>");
+            } finally {
+                SafariFullClear.INSTANCE.select(SafariMode.UNIQUE);
+            }
             require(SafariTracking.INSTANCE.getRun().count("Gazer") == 4, "Gazer count");
         });
 

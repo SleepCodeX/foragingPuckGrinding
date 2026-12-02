@@ -36,6 +36,7 @@ object BeeNests {
         else it.partyNestsHandled
     } == true
     val unpunchedCount get() = if (handledByParty) 0 else survey.remaining.size
+    val objectiveUnpunchedCount get() = if (postClearNests()) survey.physicallyUnconfirmed.size else unpunchedCount
     val punchedCount get() = survey.resolvedNestCount
     val nestCount get() = survey.nestCount
     val allChecked get() = survey.allChecked
@@ -65,7 +66,7 @@ object BeeNests {
     private fun syncRun() {
         if(SafariTracking.ledger.current?.trustLateForestNestReport == true) survey.acceptPartyClear()
         SafariTracking.ledger.current?.updateNestEvidence(survey.allChecked, survey.resolvedNestCount,
-            survey.nestCount, survey.unverified.size)
+            survey.nestCount, survey.unverified.size, verified = survey.individuallyChecked)
     }
     fun tick(client: Minecraft) {
         val level = client.level ?: return
@@ -85,6 +86,14 @@ object BeeNests {
         }
         syncRun()
     }
+    private fun postClearNests() = SafariHelperRules.alwaysOnHoneybugNests() || SafariHelperRules.postClearSource("Honeybug", SafariFullClear.mode,
+        SafariTracking.ledger.current, SafariSparklingMode.state)
+
+    private fun showNestMarkers() = SafariEspConfig.styledHighlight("Honeybug") && SafariEspConfig.groups.getValue("forest").enabled &&
+        SafariHelperRules.showKnownNestMarkers(SafariFullClear.mode,
+            SafariHelperRules.showNests(SafariFullClear.mode, SafariTracking.ledger.current, SafariSparklingMode.state),
+            survey.remaining.isNotEmpty(), net.johnceo.sparklingmutuals.config.SafariSettings.standardEdition)
+
     private fun render(context: LevelRenderContext) {
         renderCallbacks++
         lastRenderedMarkers = 0
@@ -94,10 +103,9 @@ object BeeNests {
         val camera = client.gameRenderer.smCamera.position()
         val run = SafariTracking.ledger.current
         val markers = when {
-            SafariAssist.biome == SafariBiome.FOREST &&
-                SafariHelperRules.showNests(SafariFullClear.mode, SafariTracking.ledger.current, SafariSparklingMode.state) ->
-                survey.waypoints(SafariHelperRules.showNests(SafariFullClear.mode,
-                    SafariTracking.ledger.current, SafariSparklingMode.state)).mapNotNull { waypoint ->
+            (SafariAssist.biome == SafariBiome.FOREST || SafariHelperRules.alwaysOnHoneybugNests() ||
+                !SafariEspConfig.groups.getValue("forest").onlyInBiome) && showNestMarkers() ->
+                survey.waypoints(needed = true, ignoreBiomeClear = postClearNests()).mapNotNull { waypoint ->
                     val pos = positions.getValue(waypoint.position)
                     val loaded = level.isLoaded(pos)
                     if (waypoint.nest && loaded && !level.getBlockState(pos).`is`(Blocks.BEE_NEST)) null
@@ -107,7 +115,8 @@ object BeeNests {
                         else -> "Nest"
                     }, if (waypoint.nest) SafariEspConfig.rgb(AppearanceConfig.nestColor) else 0xFFAAAAAA.toInt())
                 }
-            SafariAssist.biome == SafariBiome.CAVERN &&
+            SafariAssist.biome == SafariBiome.CAVERN && SafariEspConfig.styledHighlight("Snoozle") &&
+                SafariEspConfig.groups.getValue("cavern").enabled &&
                 SafariHelperRules.highlightSource("Snoozle", SafariFullClear.mode, SafariTracking.ledger.current, SafariSparklingMode.state) ->
                 SafariStructures.intactWalls.filter { level.isLoaded(it) && !level.getBlockState(it).isAir &&
                     it.distToCenterSqr(camera) < 40000 }.map { Triple(it, "Snoozle wall", SafariEspConfig.rgb(AppearanceConfig.snooperColor)) }
@@ -115,7 +124,7 @@ object BeeNests {
         }
         val moundGroup = SafariEspConfig.groups.getValue("cavern")
         val alwaysShowMounds = SafariEspConfig.alwaysOn("Rockmite")
-        val retainedMounds = if (moundGroup.enabled && SafariEspConfig.entityEnabled("Rockmite", mound = true) &&
+        val retainedMounds = if (moundGroup.enabled && SafariEspConfig.styledHighlight("Rockmite", mound = true) &&
             (SafariAssist.biome == SafariBiome.CAVERN || !moundGroup.onlyInBiome || alwaysShowMounds) &&
             (alwaysShowMounds || SafariHelperRules.highlightSource("Rockmite", SafariFullClear.mode, run, SafariSparklingMode.state))) {
             val rendered = net.johnceo.sparklingmutuals.safari.esp.SafariEsp.renderedMoundSites(client)
@@ -123,7 +132,11 @@ object BeeNests {
                 val pos = BlockPos(x, y, z)
                 // A vanished nearby mound model must not turn into a waypoint on break.
                 if (pos.distToCenterSqr(camera) !in (16.0 * 16)..40000.0) null
-                else Triple(pos, "Rockmite mound", SafariEspConfig.rgb(SafariEspConfig.entityColor("Rockmite", mound = true)))
+                else {
+                    val label = if (net.johnceo.sparklingmutuals.config.CritterNameplates.settings.pity)
+                        run?.moundSurvey?.hitLabel(Triple(x, y, z)).orEmpty() else ""
+                    Triple(pos, label, SafariEspConfig.rgb(SafariEspConfig.entityColor("Rockmite", mound = true)))
+                }
             }
         } else emptyList()
         val allMarkers = markers + retainedMounds
@@ -133,9 +146,13 @@ object BeeNests {
                 pos.x - .005, pos.y - .005, pos.z - .005, pos.x + 1.005, pos.y + 1.005, pos.z + 1.005), color, 3f)
         }
         WorldRenderCompat.flush(context, lines)
-        for ((pos, label, color) in allMarkers) {
+        for ((pos, label, color) in markers) {
             val text = "$label · ${kotlin.math.sqrt(pos.distToCenterSqr(camera)).toInt()}m"
             WorldRenderCompat.label(context, text, color, pos.x + .5, pos.y + 1.4, pos.z + .5, SafariEspConfig.labelWorldScale)
+        }
+        for ((pos, label, color) in retainedMounds) {
+            if (label.isNotEmpty()) WorldRenderCompat.markerLabel(context, label, color,
+                pos.x + .5, pos.y + 1.4, pos.z + .5, false)
         }
     }
     /** Explain the block-data -> survey -> helper -> render boundaries without assuming a GPU failure. */

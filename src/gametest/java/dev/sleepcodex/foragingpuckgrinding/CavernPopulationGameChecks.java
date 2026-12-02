@@ -79,16 +79,18 @@ final class CavernPopulationGameChecks {
                     "fixture", java.util.Optional.of("SKYBLOCK"), empty, java.util.Optional.of("safari"), empty));
             var armadillo = java.util.stream.StreamSupport.stream(client.level.entitiesForRendering().spliterator(), false)
                     .filter(e -> e.getType() == net.minecraft.world.entity.EntityTypes.ARMADILLO).findFirst().orElseThrow();
-            boolean glow = SafariEspConfig.INSTANCE.getCritterGlow();
+            // SM 5.x keeps one glow switch per critter (esp.<critter>.glow) instead of a global critterGlow.
+            var saved = new java.util.Properties();
+            SafariEspConfig.INSTANCE.save(saved, true);
             try {
-                SafariEspConfig.INSTANCE.setCritterGlow(true);
+                SafariEspConfig.INSTANCE.load(withScrappyGlow(saved, true), true);
                 if (SafariEsp.INSTANCE.outlineColor(armadillo) == null || !client.shouldEntityAppearGlowing(armadillo))
                     throw new AssertionError("A highlighted Scrappy must be eligible for native glow even in another room");
-                SafariEspConfig.INSTANCE.setCritterGlow(false);
+                SafariEspConfig.INSTANCE.load(withScrappyGlow(saved, false), true);
                 if (client.shouldEntityAppearGlowing(armadillo))
                     throw new AssertionError("Disabling critter outlines must restore ordinary culling");
             } finally {
-                SafariEspConfig.INSTANCE.setCritterGlow(glow);
+                SafariEspConfig.INSTANCE.load(saved, true);
                 SafariIsland.INSTANCE.reset();
             }
             for (var model : MODELS) check(model.species(), 0, model.count());
@@ -116,5 +118,12 @@ final class CavernPopulationGameChecks {
         c.clickScreenButton("Back");
         server.runCommand(restore);
         System.out.println("PASS: rendered Cavern Shyworm, Chuckwalla, moving Driftling and Scrappy tracked through model loss and filtered catches");
+    }
+
+    private static java.util.Properties withScrappyGlow(java.util.Properties saved, boolean glow) {
+        var properties = new java.util.Properties();
+        properties.putAll(saved);
+        properties.setProperty("esp.scrappy.glow", Boolean.toString(glow));
+        return properties;
     }
 }

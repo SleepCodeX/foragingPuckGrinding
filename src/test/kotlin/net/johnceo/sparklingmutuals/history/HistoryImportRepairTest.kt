@@ -7,6 +7,28 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class HistoryImportRepairTest {
+    @Test fun `exact source repairs wrong offsets before dedup without shifting unrelated catches`() {
+        val live = SparklingEntry(3_700_100, "Friend", "Litterbug")
+        val wrongOffset = SparklingEntry(100_000, "Friend", "Litterbug", uniqueEstimated = true, logFile = "2026-11-01-1.log.gz", logLine = 20)
+        val genuineOtherCatch = SparklingEntry(100_000, "Friend", "Litterbug", logFile = "2026-11-01-1.log.gz", logLine = 10)
+        val foreign = SparklingEntry(100_000, "Friend", "Litterbug", logFile = "2026-11-01-1.log.gz", logLine = 20, ownerUuid = "other")
+        val found = SparklingEntry(3_700_000, "Friend", "Litterbug", logFile = "2026-11-01-1.log.gz", logLine = 20, ownerUuid = "local")
+        val saved = mutableListOf(live, wrongOffset, genuineOtherCatch, foreign)
+        assertEquals(1, HistoryImportRepair.sparklings(saved, listOf(found), emptyList()))
+        assertEquals(3, saved.size)
+        assertTrue(live in saved)
+        assertFalse(wrongOffset in saved)
+        assertEquals(3_700_000, wrongOffset.at)
+        assertEquals(100_000, genuineOtherCatch.at)
+        assertEquals(100_000, foreign.at)
+        assertEquals(0, HistoryImportRepair.sparklings(saved, listOf(found), emptyList()))
+    }
+    @Test fun `a reused latest log path cannot relocate an older catch`() {
+        val old = SparklingEntry(100_000, "Friend", "Litterbug", logFile = "latest.log", logLine = 20)
+        val next = SparklingEntry(3_700_000, "Friend", "Litterbug", logFile = "latest.log", logLine = 20)
+        assertEquals(0, HistoryImportRepair.sparklings(mutableListOf(old), listOf(next), emptyList()))
+        assertEquals(100_000, old.at)
+    }
     @Test fun `mixed main and alpha session excludes only alpha catches and runs`() {
         val log = """
             [12:00:00] [Render thread/INFO]: Setting user: Local
@@ -65,11 +87,12 @@ class HistoryImportRepairTest {
         val duplicate = RunRecord(start=100000, imported=true)
         val next = RunRecord(start=160000, imported=true)
         val missing = RunRecord(start=1000)
-        val alpha = RunRecord(start=300000)
-        val saved = mutableListOf(duplicate,native,next,missing,alpha)
+        val alpha = RunRecord(start=300000, imported=true)
+        val liveWithoutLogDetails = RunRecord(start=400000, caught=3)
+        val saved = mutableListOf(duplicate,native,next,missing,alpha,liveWithoutLogDetails)
         val found = listOf(RunRecord(start=100000),RunRecord(start=160000))
-        assertEquals(2, HistoryImportRepair.runs(saved,found,listOf(RunRecord(start=300000))))
-        assertEquals(listOf(native,next,missing),saved)
+        assertEquals(2, HistoryImportRepair.runs(saved,found,listOf(RunRecord(start=300000), RunRecord(start=400000))))
+        assertEquals(listOf(native,next,missing,liveWithoutLogDetails),saved)
         assertEquals(25,native.caught)
         assertEquals(0,HistoryImportRepair.runs(saved,found,emptyList()))
     }

@@ -2,6 +2,8 @@ package net.johnceo.sparklingmutuals.compat
 
 import com.mojang.blaze3d.pipeline.DepthStencilState
 import com.mojang.blaze3d.pipeline.BlendFunction
+import com.mojang.blaze3d.platform.CompareOp
+import net.johnceo.sparklingmutuals.config.SafariSettings
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -20,5 +22,19 @@ class WorldRenderPipelineTest {
             assertEquals(DepthStencilState.DEFAULT.depthTest(), pipeline.depthStencilState!!.depthTest())
             assertFalse(pipeline.depthStencilState!!.writeDepth())
         }
+    }
+
+    @Test fun `capsule paths can render through terrain while Standard world markers still use depth`() {
+        val projection = WorldRenderCompat.capsulePathType("test_capsule_path", WorldDepthMode.THROUGH_TERRAIN)
+        assertEquals(CompareOp.ALWAYS_PASS, projection.pipeline().depthStencilState!!.depthTest())
+        val marker = WorldRenderCompat.renderType("test_floor_tile", filled = true, depth = WorldDepthMode.THROUGH_TERRAIN)
+        val expected = if (SafariSettings.standardEdition) DepthStencilState.DEFAULT.depthTest() else CompareOp.ALWAYS_PASS
+        assertEquals(expected, marker.pipeline().depthStencilState!!.depthTest())
+    }
+
+    @Test fun `known Torrhus hive waypoints pass the depth test in both editions`() {
+        val depth = WorldRenderCompat.honeyHiveWaypointType().pipeline().depthStencilState!!
+        assertEquals(CompareOp.ALWAYS_PASS, depth.depthTest())
+        assertFalse(depth.writeDepth())
     }
 }

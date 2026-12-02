@@ -12,7 +12,7 @@
     "sources": "https://github.com/SleepCodeX/foragingPuckGrinding",
     "homepage": "https://github.com/SleepCodeX/foragingPuckGrinding#hunting-helper"
   },
-  "license": "MIT",
+  "license": ["MIT", "LGPL-2.1-only"],
   "environment": "client",
   "entrypoints": {
     "main": [
@@ -49,6 +49,7 @@
   ],
   "accessWidener": "hunting-helper.accesswidener",
   "custom": {
-    "sparkling-mutuals:developer": "false"
+    "sparkling-mutuals:developer": "false",
+    "sparkling-mutuals:edition": "full-no-auto-update"
   }
 }

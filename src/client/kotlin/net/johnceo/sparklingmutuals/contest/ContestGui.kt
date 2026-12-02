@@ -26,6 +26,12 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 
+internal fun previewStyleId(hud: SafariHud): String = when(hud) {
+    SafariHud.TICKET_REWARDS -> "miria"
+    SafariHud.BANNER -> "alert"
+    else -> hud.name.lowercase()
+}
+
 /** All HUDs have previews even when disabled or outside Safari, following v0.9.0's editor. */
 class ContestGui(private val parent: Screen? = null) : Screen(Component.literal("Sparkling Mutuals HUDs")) {
     private data class Preview(val label: String, val layout: HudLayout, val width: Int, val height: Int,
@@ -48,9 +54,12 @@ class ContestGui(private val parent: Screen? = null) : Screen(Component.literal(
         val panels = mapOf(
             SafariHud.HOTSPOT to net.johnceo.sparklingmutuals.hud.HotspotHud.panel(true),
             SafariHud.ENTRY_COOLDOWN to net.johnceo.sparklingmutuals.safari.SafariEntryCooldown.preview(),
+            SafariHud.TICKET_REWARDS to TicketRewardReminder.preview(),
             SafariHud.DEVELOPER to net.johnceo.sparklingmutuals.debug.SafariDeveloper.preview(),
             SafariHud.DOOM_THROW to net.johnceo.sparklingmutuals.safari.DoomspiralThrowTimer.preview(),
             SafariHud.PROGRESS to SafariPanels.progress(run, ConfigManager.countUniqueOnly, 49000),
+            SafariHud.SPLITS to SafariPanels.splitsPreview(),
+            SafariHud.UBIKS_CUBE to net.johnceo.sparklingmutuals.skyblock.UbiksCubeTimer.preview(),
             SafariHud.MISSING to SafariPanels.missing(run, SafariBiome.FOREST, ConfigManager.countUniqueOnly, 3),
             SafariHud.PROFITABLE to net.johnceo.sparklingmutuals.safari.ui.ProfitableChecklist.preview(),
             SafariHud.LAKE_CLEARED to net.johnceo.sparklingmutuals.safari.LakeClearAlert.preview(),
@@ -60,11 +69,13 @@ class ContestGui(private val parent: Screen? = null) : Screen(Component.literal(
             net.johnceo.sparklingmutuals.hunting.HuntingHuds.previews() // Hunting Helper: second HUD and trades box
         SafariHud.available.filter { it !in SmallAlerts.titles.keys }.forEach { hud ->
             val panel = panels.getValue(hud)
-            previews.add(Preview(hud.label, hud.layout, panel.width(HudFonts.font::width), panel.height, HudConfigLinks.target(hud)) { g, x, y ->
+            val style=AppearanceConfig.panels.getValue(previewStyleId(hud))
+            val panelWidth=panel.width(HudFonts.font::width,style)
+            previews.add(Preview(hud.label, hud.layout, panelWidth, panel.height, HudConfigLinks.target(hud)) { g, x, y ->
                 if (hud == SafariHud.BANNER) net.johnceo.sparklingmutuals.hud.SafariBanners.renderPreview(g,x,y,
-                    hud.layout.effectiveScale(width,height,panel.width(HudFonts.font::width),panel.height))
-                else panel.draw(g, x, y, hud.layout.effectiveScale(width, height, panel.width(HudFonts.font::width), panel.height),
-                    AppearanceConfig.panels.getValue(hud.name.lowercase())) })
+                    hud.layout.renderScale(width,height,panelWidth,panel.height))
+                else panel.draw(g, x, y, hud.layout.renderScale(width, height, panelWidth,panel.height),
+                    style) })
         }
         val gap=6
         val buttonWidth=minOf(120,(width-16-gap*2).coerceAtLeast(3)/3)
@@ -84,7 +95,7 @@ class ContestGui(private val parent: Screen? = null) : Screen(Component.literal(
             .bounds(start+(buttonWidth+gap)*2, height - 24, buttonWidth, 20).build())
     }
     private fun snapLabel()="Snap: "+if(ConfigManager.hudSnapping) "On" else "Off"
-    private fun bounds(preview: Preview) = preview.layout.bounds(width, height, preview.width, preview.height)
+    private fun bounds(preview: Preview) = preview.layout.renderBounds(width, height, preview.width, preview.height)
     private fun hovered(x: Double, y: Double) = previews.asReversed().firstOrNull { bounds(it).contains(x, y) }
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
         graphics.fill(0, 0, width, height, (0x88000000.toInt() or SafariTheme.BACKGROUND))

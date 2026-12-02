@@ -4,11 +4,35 @@ import java.nio.file.Files
 import java.nio.file.Path
 import net.johnceo.sparklingmutuals.hud.SafariHud
 import net.johnceo.sparklingmutuals.safari.SafariRun
+import net.johnceo.sparklingmutuals.safari.SplitTimeFormat
+import net.johnceo.sparklingmutuals.safari.ui.SafariPanels
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 class ConfigTest {
+    @Test fun `splits preferences persist and the optional compact footer is measured in the editor`() {
+        ConfigManager.init(dir); ContestConfig.init(dir)
+        assertEquals(SplitTimeFormat.MILLISECONDS, ConfigManager.splitsTimeFormat)
+        val before = SafariPanels.splitsPreview()
+        assertEquals("1:13.245", before.rows.first().value)
+        assertEquals(listOf("1:48.150", "100", "1 (100.0 r/s)"), before.compactFooter.map { it.value })
+
+        SafariSettings().apply {
+            tracking.splitsHud.timeFormat = SplitTimeFormat.SECONDS.ordinal
+            tracking.splitsHud.showSession = false
+        }.apply()
+        ConfigManager.init(dir)
+        assertEquals(SplitTimeFormat.SECONDS, ConfigManager.splitsTimeFormat)
+        assertFalse(ConfigManager.splitsShowSession)
+        val after = SafariPanels.splitsPreview()
+        assertEquals("1:13", after.rows.first().value)
+        assertTrue(after.compactFooter.isEmpty())
+        assertTrue(after.height < before.height)
+        val measure = { text: String -> text.length * 6 }
+        assertTrue(after.width(measure) < before.width(measure))
+    }
+
     @Test fun `warping timing upgrade resets once and sliders preserve later customization`() {
         val file=dir.resolve("sparkling-mutuals.properties")
         Files.writeString(file,"warpDelaySeconds=23\nrepartyDelaySeconds=24\nshinyDetection=false\n")
@@ -94,12 +118,18 @@ class ConfigTest {
         assertFalse(defaults.containsKey("apiKey"))
         assertFalse(defaults.stringPropertyNames().any { it.startsWith("pb.") || it.contains("uuid", true) })
         assertFalse(defaults.getProperty("warpList.players").isBlank())
-        for(key in listOf("hotspotAnnouncer","warpAlertsEnabled","leechMode","announceStartingItems"))
+        for(key in listOf("hotspotAnnouncer","warpAlertsEnabled","leechMode","announceStartingItems","ubiksCubeTimer"))
             assertEquals("false",defaults.getProperty(key),key)
         assertFalse(defaults.getProperty("leechWhitelist").isBlank())
         ConfigManager.init(dir); ContestConfig.init(dir)
+        assertFalse(ConfigManager.doomspiralLottery)
         assertEquals(0, ConfigManager.safariTicketPreference)
         assertFalse(AppearanceConfig.panels.getValue("progress").borderEnabled)
+        val cube = AppearanceConfig.panels.getValue("ubiks_cube")
+        assertFalse(cube.borderEnabled)
+        assertEquals(20, cube.transparency)
+        assertEquals(0, cube.backgroundArgb and 0xFFFFFF)
+        assertFalse(SafariSettings().skyblock.helpers.ubiksCubeTimer.enabled)
         assertEquals(.0140625f, SafariHud.PROGRESS.layout.x)
         val contest = ContestConfig.layoutFor(640, 360).bounds(640, 360, 150, 42)
         assertEquals(104, contest.x); assertEquals(8, contest.y)
@@ -117,6 +147,7 @@ class ConfigTest {
         Files.writeString(dir.resolve("sparkling-mutuals.properties"), main)
         Files.writeString(dir.resolve("sparkling-mutuals-contest.properties"), legacyContest)
         ConfigManager.init(dir); ContestConfig.init(dir)
+        assertTrue(ConfigManager.doomspiralLottery, "older configs without a lottery setting retain their previous default")
         assertFalse(ConfigManager.shinyDetection)
         assertEquals(0, ConfigManager.safariTicketPreference)
         assertEquals(.25f, SafariHud.PROGRESS.layout.x)
@@ -132,6 +163,9 @@ class ConfigTest {
         assertEquals("true",upgraded.remove("migration.sparkleWarpTimers22_27"))
         assertEquals("27",upgraded.remove("warpDelaySeconds"))
         assertEquals("22",upgraded.remove("repartyDelaySeconds"))
+        assertEquals("true",upgraded.remove(BiomeObjectiveConfig.OPTIONAL_CHECKS_MIGRATION))
+        assertEquals("true",upgraded.remove(BannerConfig.HIDEYHO_MIGRATION))
+        assertEquals("true",upgraded.remove("banner.hideyho_location.enabled"))
         assertEquals(original,upgraded)
         assertEquals(legacyContest, Files.readString(dir.resolve("sparkling-mutuals-contest.properties")))
     }
@@ -232,6 +266,32 @@ class ConfigTest {
         ConfigManager.init(dir)
         assertEquals(50000L, ConfigManager.personalBests.time("Doomspiral", duo = true))
         assertEquals(80000L, ConfigManager.personalBests.time("Wumpa", duo = true))
+    }
+
+    @Test fun `loading existing PBs removes invalid times from disk and keeps both minimums`() {
+        val path = dir.resolve("sparkling-mutuals-pbs.properties")
+        val uuid = "2".repeat(32)
+        Files.writeString(path, """
+            pb.solo.doomspiralMillis=31000
+            pb.doomspiralMillis=30999
+            pb.duo.wumpaMillis=25000
+            pb.unique.forestMillis=10000
+            pb.uniqueParty.cavernMillis=24001
+            pb.icyMillis=1
+            pb.party.friend.name=Friend
+            pb.party.friend.doomspiralMillis=30998
+            pb.party.friend.times.uniqueParty.HauntedMillis=24800
+            pb.party.$uuid.name=Member
+            pb.party.$uuid.times.duo.DoomspiralMillis=30997
+            pb.party.$uuid.times.solo.WumpaMillis=10
+            pb.player.$uuid.solo.doomspiralMillis=30996
+        """.trimIndent())
+
+        ConfigManager.init(dir)
+
+        val saved = java.util.Properties().apply { Files.newInputStream(path).use(::load) }
+        assertEquals(setOf("pb.duo.wumpaMillis", "pb.solo.doomspiralMillis"), saved.stringPropertyNames().filter { it.endsWith("Millis") }.toSet())
+        assertEquals(25000L, ConfigManager.personalBests.time("Wumpa", duo = true))
     }
 
     @Test

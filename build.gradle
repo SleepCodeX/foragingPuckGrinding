@@ -106,7 +106,7 @@ abstract class VerifyBundledMods extends DefaultTask {
     @Input abstract Property<String> getKotlinDigest()
 
     @TaskAction void verify() {
-        // Same bytes as the HM API shipped inside the verified Sparkling Mutuals 4.3.7 release.
+        // Same bytes as the HM API shipped inside the verified Sparkling Mutuals 5.1.0 release (and 4.3.7).
         checkFile(hmApiFiles.singleFile, 'ef517e0bb878c68cb559caf202433dd7e7b3c6c4e43f9c36f4a3aba1b6119d34')
         checkFile(fabricFiles.singleFile, fabricDigest.get())
         checkFile(kotlinFiles.singleFile, kotlinDigest.get())

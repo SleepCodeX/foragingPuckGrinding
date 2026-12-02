@@ -62,6 +62,8 @@ object SafariEspConfig {
     val floorTextScales = FloorDropType.entries.associateWith { DEFAULT_TEXT_SCALE }.toMutableMap()
     fun dropTextScale(type: FloorDropType) = validTextScale(floorTextScales[type] ?: textScale)
     fun dropLabelWorldScale(type: FloorDropType) = .025f * dropTextScale(type)
+    internal const val STANDARD_SCRAPPY_COLOR = "standard.esp.scrappy.color"
+    internal var standardScrappyColor = defaultColor(palette.getValue("Scrappy"))
     val scrappyFoodColors = net.johnceo.sparklingmutuals.safari.esp.ScrappyFood.entries.associateWith { defaultColor(it.defaultRgb) }.toMutableMap()
     var scrappyTextScale = DEFAULT_TEXT_SCALE
         set(value) { field = validTextScale(value) }
@@ -70,9 +72,23 @@ object SafariEspConfig {
         set(value) { field = validTextScale(value) }
     val teammateLabelWorldScale get() = .025f * teammateTextScale
     var teammateColor = defaultColor(0xFF55FF55.toInt())
-    fun showCritterBox(name: String)=critterBoxes
-    var critterGlow = true
-    var critterBoxes = false
+    private var fullPresentation = true
+    internal val glowToggles = mobs.keys.associateWith { true }.toMutableMap()
+    internal val boxToggles = mobs.keys.associateWith { false }.toMutableMap()
+    var uniqueRemainingChecks = false
+    internal fun setRemainingChecks(enabled: Boolean): Boolean {
+        if (uniqueRemainingChecks == enabled) return false
+        uniqueRemainingChecks = enabled
+        return true
+    }
+    fun showCritterGlow(name: String) = if (fullPresentation) glowToggles[name] == true else standardCritterGlow
+    fun showCritterBox(name: String) = if (fullPresentation) boxToggles[name] == true else standardCritterBoxes
+    fun styledHighlight(name: String, mound: Boolean = false) =
+        entityEnabled(name, mound) && (showCritterGlow(name) || showCritterBox(name))
+    var standardCritterGlow = true
+    var standardCritterBoxes = false
+    var rockmiteMoundGlow = true
+    val moundModelGlow get() = rockmiteMoundGlow && showCritterGlow("Rockmite")
     var biomeCritterColors = false
     private val biomePalette=mapOf("forest" to 0x55FF55,"cavern" to 0xFFAA00,"icy" to 0x55FFFF,"haunted" to 0xAA55FF)
     val biomeColors=biomePalette.mapValues {defaultColor(it.value)}.toMutableMap()
@@ -104,6 +120,7 @@ object SafariEspConfig {
     fun entityColor(name: String, mound: Boolean = false) =
         if (name == "Rockmite" && mound) rockmiteMoundColor
         else if(usesBiomeColor(name)) biomeColors.getValue(SafariEspRules.mobs.first {it.name==name}.biome.name.lowercase())
+        else if (SafariSettings.standardEdition && name == "Scrappy") standardScrappyColor
         else mobs.getValue(name).color
     private fun defaultColor(rgb: Int) = "0:255:${rgb shr 16 and 255}:${rgb shr 8 and 255}:${rgb and 255}"
     fun validColor(value: String?, fallback: String): String = value?.takeIf { color ->
@@ -112,36 +129,69 @@ object SafariEspConfig {
     } ?: fallback
     fun rgb(color: String) = SettingsColor.argb(color)
     private fun key(name: String) = name.lowercase().replace(' ', '_')
-    fun load(properties: Properties) {
-        critterGlow=properties.getProperty("esp.critterGlow")?.toBooleanStrictOrNull() ?: true
-        critterBoxes=properties.getProperty("esp.critterBoxes")?.toBooleanStrictOrNull() ?: false
+    internal const val LEGACY_CRITTER_GLOW = "esp.critterGlow"
+    private const val LEGACY_CRITTER_BOXES = "esp.critterBoxes"
+    private const val STANDARD_CRITTER_GLOW = "standard.esp.critterGlow"
+    private const val STANDARD_CRITTER_BOXES = "standard.esp.critterBoxes"
+
+    /** Preserve the effective Full switches once, then let each species control its own styles. */
+    internal fun migrateCritterStyles(properties: Properties): Boolean {
+        if (!properties.containsKey(LEGACY_CRITTER_GLOW) && !properties.containsKey(LEGACY_CRITTER_BOXES)) return false
+        val glow = properties.remove(LEGACY_CRITTER_GLOW)?.toString()?.toBooleanStrictOrNull() ?: true
+        val boxes = properties.remove(LEGACY_CRITTER_BOXES)?.toString()?.toBooleanStrictOrNull() ?: false
+        properties.putIfAbsent(STANDARD_CRITTER_GLOW, glow.toString())
+        mobs.keys.forEach { name ->
+            val id = "esp.${key(name)}"
+            properties.setProperty("$id.glow", (glow && properties.getProperty("$id.glow") != "false").toString())
+            properties.setProperty("$id.box", (boxes && properties.getProperty("$id.box") != "false").toString())
+        }
+        return true
+    }
+
+    fun load(properties: Properties, includeFullPresentation: Boolean = true) {
+        fullPresentation = includeFullPresentation
+        uniqueRemainingChecks = properties.getProperty("esp.unique.remainingChecks").toBoolean()
+        mobs.keys.forEach { name ->
+            glowToggles[name] = includeFullPresentation && properties.getProperty("esp.${key(name)}.glow") != "false"
+            boxToggles[name] = includeFullPresentation && properties.getProperty("esp.${key(name)}.box") == "true"
+        }
+        standardCritterGlow = properties.getProperty(STANDARD_CRITTER_GLOW, properties.getProperty(LEGACY_CRITTER_GLOW, "true"))
+            .toBooleanStrictOrNull() ?: true
+        standardCritterBoxes = properties.getProperty(STANDARD_CRITTER_BOXES)?.toBooleanStrictOrNull() ?: false
+        rockmiteMoundGlow = properties.getProperty("esp.rockmite.moundGlow")?.toBooleanStrictOrNull() ?: true
+        if (includeFullPresentation) CritterNameplates.load(properties)
         biomeCritterColors=properties.getProperty("esp.biomeCritterColors")?.toBooleanStrictOrNull() ?: false
         biomePalette.forEach {(id,color)->
             biomeColors[id]=validColor(properties.getProperty("esp.biomeColor.$id"),defaultColor(color))
             biomeColorEnabled[id]=properties.getProperty("esp.biomeColor.$id.enabled")?.toBooleanStrictOrNull() ?: true
         }
-        floorAlwaysOnToggles.keys.forEach { type ->
-            floorAlwaysOnToggles[type] = properties.getProperty("esp.floor.${type.name.lowercase()}.alwaysOn")
-                ?.toBooleanStrictOrNull() ?: defaultFloorAlwaysOn(type)
-        }
-        rewardDrops = properties.getProperty("esp.floor.rewards.enabled")?.toBooleanStrictOrNull() ?: false
-        floorOnlyInBiome.keys.forEach { type ->
-            floorOnlyInBiome[type] = properties.getProperty("esp.floor.${type.name.lowercase()}.onlyInBiome")
-                ?.toBooleanStrictOrNull() ?: (type == FloorDropType.GENERIC)
+        if (includeFullPresentation) {
+            floorAlwaysOnToggles.keys.forEach { type ->
+                floorAlwaysOnToggles[type] = properties.getProperty("esp.floor.${type.name.lowercase()}.alwaysOn")
+                    ?.toBooleanStrictOrNull() ?: defaultFloorAlwaysOn(type)
+            }
+            rewardDrops = properties.getProperty("esp.floor.rewards.enabled")?.toBooleanStrictOrNull() ?: false
+            floorOnlyInBiome.keys.forEach { type ->
+                floorOnlyInBiome[type] = properties.getProperty("esp.floor.${type.name.lowercase()}.onlyInBiome")
+                    ?.toBooleanStrictOrNull() ?: (type == FloorDropType.GENERIC)
+            }
         }
         textScale = properties.getProperty("esp.textScale")?.toFloatOrNull() ?: DEFAULT_TEXT_SCALE
-        scrappyTextScale = properties.getProperty("esp.scrappy.textScale")?.toFloatOrNull() ?: DEFAULT_TEXT_SCALE
-        scrappyFoodColors.keys.forEach { food ->
-            scrappyFoodColors[food] = validColor(properties.getProperty("esp.scrappy.${food.name.lowercase()}.color"), defaultColor(food.defaultRgb))
-        }
-        teammateTextScale = properties.getProperty("esp.teammate.textScale")?.toFloatOrNull() ?: textScale
-        teammateColor = validColor(properties.getProperty("esp.teammate.color"), defaultColor(0xFF55FF55.toInt()))
-        floorTextScales.keys.forEach { type ->
-            floorTextScales[type] = validTextScale(properties.getProperty("esp.floor.${type.name.lowercase()}.textScale")?.toFloatOrNull() ?: textScale)
+        if (includeFullPresentation) {
+            scrappyTextScale = properties.getProperty("esp.scrappy.textScale")?.toFloatOrNull() ?: DEFAULT_TEXT_SCALE
+            scrappyFoodColors.keys.forEach { food ->
+                scrappyFoodColors[food] = validColor(properties.getProperty("esp.scrappy.${food.name.lowercase()}.color"), defaultColor(food.defaultRgb))
+            }
+            teammateTextScale = properties.getProperty("esp.teammate.textScale")?.toFloatOrNull() ?: textScale
+            teammateColor = validColor(properties.getProperty("esp.teammate.color"), defaultColor(0xFF55FF55.toInt()))
+            floorTextScales.keys.forEach { type ->
+                floorTextScales[type] = validTextScale(properties.getProperty("esp.floor.${type.name.lowercase()}.textScale")?.toFloatOrNull() ?: textScale)
+            }
         }
         groups.forEach { (name, group) ->
             group.enabled = properties.getProperty("esp.$name.enabled")?.toBooleanStrictOrNull() ?: true
-            group.onlyInBiome = properties.getProperty("esp.$name.onlyInBiome")?.toBooleanStrictOrNull() ?: true
+            group.onlyInBiome = !includeFullPresentation ||
+                properties.getProperty("esp.$name.onlyInBiome")?.toBooleanStrictOrNull() != false
         }
         mobs.forEach { (name, mob) ->
             modWideToggles[name] = properties.getProperty("esp.${key(name)}.modWide")?.toBooleanStrictOrNull() ?: true
@@ -149,6 +199,9 @@ object SafariEspConfig {
             alwaysOnToggles[name] = properties.getProperty("esp.${key(name)}.alwaysOn")?.toBooleanStrictOrNull() ?: (name == "Hideyho")
             mob.enabled = properties.getProperty("esp.${key(name)}.enabled")?.toBooleanStrictOrNull() ?: true
             mob.color = validColor(properties.getProperty("esp.${key(name)}.color"), defaultColor(palette.getValue(name)))
+        }
+        if (!includeFullPresentation) {
+            standardScrappyColor = validColor(properties.getProperty(STANDARD_SCRAPPY_COLOR), mobs.getValue("Scrappy").color)
         }
         floorColor = validColor(properties.getProperty("esp.floor.color"), defaultColor(0xFF00FF00.toInt()))
         floorColors.keys.forEach { type -> floorColors[type] = validColor(properties.getProperty("esp.floor.${type.name.lowercase()}.color"),
@@ -158,40 +211,61 @@ object SafariEspConfig {
         rockmiteMoundColor = validColor(properties.getProperty("esp.rockmite.moundColor"),
             properties.getProperty("esp.rockmite.color")?.let { mobs.getValue("Rockmite").color } ?: defaultColor(0xFFFFFFFF.toInt()))
     }
-    fun save(properties: Properties) {
-        properties.setProperty("esp.critterGlow",critterGlow.toString())
-        properties.setProperty("esp.critterBoxes",critterBoxes.toString())
+    fun save(properties: Properties, includeFullPresentation: Boolean = true) {
+        properties.setProperty("esp.unique.remainingChecks", uniqueRemainingChecks.toString())
+        if (includeFullPresentation) {
+            properties.remove("esp.rockmite.moundAlwaysOn")
+            mobs.keys.forEach { name ->
+                properties.setProperty("esp.${key(name)}.glow", glowToggles.getValue(name).toString())
+                properties.setProperty("esp.${key(name)}.box", boxToggles.getValue(name).toString())
+            }
+        } else {
+            properties.setProperty(STANDARD_CRITTER_GLOW, standardCritterGlow.toString())
+            properties.setProperty(STANDARD_CRITTER_BOXES, standardCritterBoxes.toString())
+        }
+        properties.remove("esp.floor.onlyInBiome")
+        properties.setProperty("esp.rockmite.moundGlow", rockmiteMoundGlow.toString())
+        if (includeFullPresentation) CritterNameplates.save(properties)
         properties.setProperty("esp.biomeCritterColors",biomeCritterColors.toString())
         biomeColors.forEach {(id,color)->properties.setProperty("esp.biomeColor.$id",color)}
         biomeColorEnabled.forEach {(id,on)->properties.setProperty("esp.biomeColor.$id.enabled",on.toString())}
-        floorAlwaysOnToggles.forEach { (type, value) ->
-            properties.setProperty("esp.floor.${type.name.lowercase()}.alwaysOn", value.toString())
+        if (includeFullPresentation) {
+            floorAlwaysOnToggles.forEach { (type, value) ->
+                properties.setProperty("esp.floor.${type.name.lowercase()}.alwaysOn", value.toString())
+            }
+            properties.setProperty("esp.floor.rewards.enabled", rewardDrops.toString())
+            floorOnlyInBiome.forEach { (type, value) ->
+                properties.setProperty("esp.floor.${type.name.lowercase()}.onlyInBiome", value.toString())
+            }
         }
-        properties.setProperty("esp.floor.rewards.enabled", rewardDrops.toString())
-        floorOnlyInBiome.forEach { (type, value) ->
-            properties.setProperty("esp.floor.${type.name.lowercase()}.onlyInBiome", value.toString())
-        }
-        properties.setProperty("esp.scrappy.textScale", scrappyTextScale.toString())
-        scrappyFoodColors.forEach { (food,color) -> properties.setProperty("esp.scrappy.${food.name.lowercase()}.color",color) }
         properties.setProperty("esp.textScale", textScale.toString())
-        properties.setProperty("esp.teammate.textScale", teammateTextScale.toString())
-        properties.setProperty("esp.teammate.color", teammateColor)
-        floorTextScales.forEach { (type, _) ->
-            properties.setProperty("esp.floor.${type.name.lowercase()}.textScale", dropTextScale(type).toString())
+        if (includeFullPresentation) {
+            properties.setProperty("esp.scrappy.textScale", scrappyTextScale.toString())
+            scrappyFoodColors.forEach { (food,color) -> properties.setProperty("esp.scrappy.${food.name.lowercase()}.color",color) }
+            properties.setProperty("esp.teammate.textScale", teammateTextScale.toString())
+            properties.setProperty("esp.teammate.color", teammateColor)
+            floorTextScales.forEach { (type, _) ->
+                properties.setProperty("esp.floor.${type.name.lowercase()}.textScale", dropTextScale(type).toString())
+            }
+        } else {
+            properties.setProperty(STANDARD_SCRAPPY_COLOR, standardScrappyColor)
         }
         groups.forEach { (name, group) ->
             properties.setProperty("esp.$name.enabled", group.enabled.toString())
-            if (name != "floor") properties.setProperty("esp.$name.onlyInBiome", group.onlyInBiome.toString())
+            if (includeFullPresentation && name != "floor") properties.setProperty("esp.$name.onlyInBiome", group.onlyInBiome.toString())
         }
         mobs.forEach { (name, mob) ->
             properties.setProperty("esp.${key(name)}.modWide", modWideEnabled(name).toString())
             properties.setProperty("esp.${key(name)}.profitable", profitableToggles.getValue(name).toString())
             properties.setProperty("esp.${key(name)}.alwaysOn", alwaysOn(name).toString())
             properties.setProperty("esp.${key(name)}.enabled", mob.enabled.toString())
-            properties.setProperty("esp.${key(name)}.color", mob.color)
+            if (includeFullPresentation || name != "Scrappy") properties.setProperty("esp.${key(name)}.color", mob.color)
         }
         properties.setProperty("esp.floor.color", floorColor)
-        floorColors.forEach { (type, color) -> properties.setProperty("esp.floor.${type.name.lowercase()}.color", color) }
+        floorColors.forEach { (type, color) ->
+            if (includeFullPresentation || type == FloorDropType.GENERIC)
+                properties.setProperty("esp.floor.${type.name.lowercase()}.color", color)
+        }
         properties.setProperty("esp.rockmite.moundEnabled", rockmiteMoundEnabled.toString())
         properties.setProperty("esp.rockmite.moundColor", rockmiteMoundColor)
     }

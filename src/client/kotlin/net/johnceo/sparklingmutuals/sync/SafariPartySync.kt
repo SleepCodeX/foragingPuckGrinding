@@ -1,22 +1,25 @@
 package net.johnceo.sparklingmutuals.sync
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import net.johnceo.sparklingmutuals.debug.SafariDeveloper
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.johnceo.sparklingmutuals.config.ConfigManager
+import net.johnceo.sparklingmutuals.config.HotspotPreferences
+import net.johnceo.sparklingmutuals.config.BiomeObjectiveConfig
 import net.johnceo.sparklingmutuals.hud.HotspotAssignmentAlert
 import net.johnceo.sparklingmutuals.party.PartyManager
 import net.johnceo.sparklingmutuals.safari.*
 import net.johnceo.sparklingmutuals.safari.automation.SafariPartyInput
 import net.johnceo.sparklingmutuals.safari.automation.GemzieGem
 import net.johnceo.sparklingmutuals.safari.esp.SafariEsp
+import net.johnceo.sparklingmutuals.safari.esp.SafariEspRules
 import net.johnceo.sparklingmutuals.safari.resources.*
 import net.johnceo.sparklingmutuals.safari.structures.*
 import net.johnceo.sparklingmutuals.history.RunTally
 import net.johnceo.sparklingmutuals.history.TicketCounter
 import net.johnceo.sparklingmutuals.safari.sparkling.SparklingEncounters
 import net.minecraft.client.Minecraft
-import net.minecraft.world.entity.Entity
 import org.slf4j.LoggerFactory
 
 /** Adapter between per-visit shared observations and Mutuals' existing mode-aware ledgers. */
@@ -43,6 +46,7 @@ object SafariPartySync {
     private var sampleAt=0L
     private var helloAt=0L
     private var lastHello=""
+    private var lastHotspotPreference: List<SafariBiome>? = null
     private var hotspotRetryAt=0L
     private val local=IntArray(PartySyncProtocol.AGGREGATE_SIZE).apply {
         this[17] = -1
@@ -59,7 +63,6 @@ object SafariPartySync {
     private var pendingLive=false
     private var seenWalls=0
     private var seenTroodon=0
-    private val pendingMoundHits = mutableMapOf<Triple<Int, Int, Int>, Long>()
     private var lastRenderSummary = ""
     private val openedWalls=mutableMapOf<Int,Long>()
     private var appliedRun: SafariRun?=null
@@ -89,6 +92,7 @@ object SafariPartySync {
             if(transport.runCapability) state?.invalidateInventory()
             state?.acknowledgedReports?.clear()
             lastHello=""; helloAt=0
+            lastHotspotPreference=transport.cachedHotspotPreference
             bootstrapQueue.clear()
             if(transport.backup)state?.let { current ->
                 current.localBootstrap(local,localNests,localSparkling)
@@ -116,6 +120,7 @@ object SafariPartySync {
                 sharedSparklings(it)
             }
         }
+        transport.onExpandedRun={ run -> state?.expandedRun(run) }
         transport.onCompletionResync=critterSync::refreshShared
         transport.onMessage=::receive
         ClientReceiveMessageEvents.GAME.register { message,overlay ->
@@ -128,38 +133,25 @@ object SafariPartySync {
             Minecraft.getInstance().execute { observeReport(message.string) }
         }
     }
-    internal fun moundAttack(entity: Entity) {
-        if (!SafariIsland.onIsland || SafariAssist.biome != SafariBiome.CAVERN ||
-            transferRevision == SafariIsland.locationRevision) return
-        val pos = entity.blockPosition()
-        val observed = Triple(pos.x, pos.y, pos.z)
-        val site = PartySyncSites.moundAt(observed) ?: observed
-        val client = Minecraft.getInstance()
-        if (!SafariStructures.isMoundAttack(entity, site, client) && !net.johnceo.sparklingmutuals.safari.esp.SafariEsp.isRockmiteMound(entity, client)) {
-            SafariDeveloper.event("Unmatched cavern attack · ${entity.type} · $observed", showOnHud = false)
-            return
-        }
-        val hitAt = System.currentTimeMillis()
-        val previous = pendingMoundHits.put(site, hitAt)
-        if (previous == null || hitAt - previous > 2_000)
-            SafariDeveloper.event("Local mound hit · slot ${PartySyncSites.mounds.indexOf(site)} · $observed → $site")
-    }
     private fun roster(client: Minecraft): List<String>? {
         val self=client.player?.uuid?.toString() ?: return null
-        return PartyManager.withLocal(self)?.map { PartySyncProtocol.uuid(it) ?: return null }?.distinct()?.sorted()?.takeIf { it.size in 1..4 }
+        return PartyManager.withLocal(self)?.map { PartySyncProtocol.uuid(it) ?: return null }?.distinct()?.sorted()
     }
-    private fun initialize(client: Minecraft) {
-        if(transferRevision == SafariIsland.locationRevision || !SafariIsland.onIsland || client.player==null || client.level==null) return
+    private fun initialize(client: Minecraft): PartySyncTransport.Context? {
+        if(transferRevision == SafariIsland.locationRevision || !SafariIsland.onIsland || client.player==null || client.level==null) return null
         transferRevision = null
-        val server = SafariIsland.serverName?.let(PartySyncProtocol::canonicalLobby) ?: return
-        if(lobby!=null && (!server.equals(lobby,true) || world!==client.level)) reset()
+        val server = SafariIsland.serverName?.let(PartySyncProtocol::canonicalLobby) ?: return null
+        if(lobby!=null && !server.equals(lobby,true)) reset(confirmedVisitEnd=true)
+        else if(lobby!=null) world=client.level
         if(lobby==null) { lobby=server;world=client.level;began=System.currentTimeMillis() }
         val wasMatching=matchingParty
         matchingParty=false
-        val members=roster(client) ?: return
-        val self=PartySyncProtocol.uuid(client.player!!.uuid.toString()) ?: return
+        val members=roster(client) ?: return null
+        val self=PartySyncProtocol.uuid(client.player!!.uuid.toString()) ?: return null
+        val confirmed=PartySyncTransport.Context(server,self,members)
+        if(members.size !in 1..4) return confirmed
         val active=state
-        if(active==null && members.size>1) state=PartySyncState(self,members.toSet())
+        if(active==null && members.isNotEmpty()) state=PartySyncState(self,members.toSet())
         else if(active!=null && members.toSet().containsAll(active.roster) && members.size>active.roster.size) {
             val present=client.connection?.onlinePlayers?.mapNotNull { PartySyncProtocol.uuid(it.profile.id.toString()) }?.toSet().orEmpty()
             if((members.toSet()-active.roster).all { it in present }) {
@@ -170,12 +162,14 @@ object SafariPartySync {
         lastRoster=members.toSet()
         matchingParty=state?.roster==lastRoster
         if(matchingParty && !wasMatching) lastHello=""
+        return confirmed
     }
     fun tick(client: Minecraft) {
         now=System.currentTimeMillis()
         if(transferRevision == SafariIsland.locationRevision) return
-        if(!SafariIsland.onIsland || client.level == null || client.connection == null) { if(lobby!=null) reset();return }
-        initialize(client)
+        if(client.level == null || client.connection == null) { transport.close(false);return }
+        if(!SafariIsland.onIsland) { if(lobby!=null) reset(confirmedVisitEnd=true);return }
+        val confirmed=initialize(client)
         val current=state ?: return
         val server=lobby ?: return
         val run=SafariTracking.ledger.current
@@ -194,7 +188,7 @@ object SafariPartySync {
                 client.player?.sendSystemMessage(net.minecraft.network.chat.Component.literal("[SM] Shared Safari sync switched to backup."))
             }
         }
-        transport.tick(context,now)
+        transport.tick(context,now,confirmed)
         if(transport.updateRequired && !updateNoticeShown) {
             updateNoticeShown=true
             client.player?.sendSystemMessage(net.minecraft.network.chat.Component.literal("[SM] Party sync requires a mod update."))
@@ -204,7 +198,7 @@ object SafariPartySync {
             useShared = transport.coordinationAvailable && transport.runCapability && transport.critterCapability,
             sharedRunId = transport.acceptedRunId, sharedVisitId = transport.activeVisitId,
             sendShared = { transport.completionIdle && transport.sendCompletion(current.nextSequence(),it) },
-            sharedRefreshMillis = if(transport.efficient) 20_000 else 10_000)
+            sharedRefreshMillis = if(transport.efficient) 20_000 else 10_000, allowSeparate = transport.backup)
         while(transport.canSend("F") && bootstrapQueue.isNotEmpty()) {
             if(!transport.send(current.nextSequence(),"F",bootstrapQueue.first()))break
             bootstrapQueue.removeFirst()
@@ -218,8 +212,14 @@ object SafariPartySync {
             })
         if(transport.coordinationAvailable && transport.hotspotCapability && transport.biomeCapability && matchingParty) {
             val hello=hello(client,current)
-            if(hello!=lastHello || transport.retryHello(now,helloAt)) {
-                if(send("H",hello)) { lastHello=hello;helloAt=now }
+            val preference=HotspotPreferences.order.takeIf { transport.hotspotPreferencesCapability && it != lastHotspotPreference }
+            val fingerprint=hello.toString()
+            if(fingerprint!=lastHello || preference!=null || transport.retryHello(now,helloAt)) {
+                preference?.let { order -> hello.add("hotspotPreference",JsonArray().apply { order.forEach { add(it.name) } }) }
+                if(send("H",hello.toString())) {
+                    lastHello=fingerprint;helloAt=now
+                    if(preference!=null) lastHotspotPreference=preference
+                }
             }
             if(lastHello.isNotEmpty()) {
                 if (now >= hotspotRetryAt && !current.conflict) {
@@ -320,7 +320,7 @@ object SafariPartySync {
         val current=state ?: return emptyList()
         val client=Minecraft.getInstance()
         val wins = if (current.serverRun != null) current.hotspotWins else hotspotWinHistory.counts(current.roster)
-        return current.roster.sorted().map { id -> HotspotRow(name(client,id) ?: id.take(8),current.reports[id],
+        return current.roster.sorted().map { id -> HotspotRow(name(client,id) ?: id.take(8),current.actualHotspot(id),
             current.locks[id].takeUnless { current.conflict || !hotspotReady() },wins[id] ?: 0) }
     }
     private fun hotspotReady() = ticketed
@@ -340,7 +340,7 @@ object SafariPartySync {
     fun report(id: String,biome: SafariBiome) {
         val current=state ?: return
         if(id !in current.roster || discoveryReports.containsKey(id)) return
-        discoveryReports[id]=biome;current.reports[id]=biome;pendingReports[id]=biome
+        discoveryReports[id]=biome;current.observeHotspot(id,biome);pendingReports[id]=biome
     }
     private fun observeReport(raw: String) {
         if(!SafariIsland.onIsland || transferRevision == SafariIsland.locationRevision) return
@@ -363,9 +363,17 @@ object SafariPartySync {
             report(it,parsed.biome)
         }
     }
-    private fun hello(client: Minecraft,current: PartySyncState): String = JsonObject().apply {
+    private fun hello(client: Minecraft,current: PartySyncState): JsonObject = JsonObject().apply {
         addProperty("version",1);addProperty("action","hello");addProperty("display",ConfigManager.hotspotAnnouncer)
         addProperty("ticketed",ticketed)
+        if(transport.hotspotPreferencesCapability) {
+            val resources=SafariTracking.ledger.current?.resources
+            val items=JsonObject()
+            val food=listOf(FloorDropType.SEEDS,FloorDropType.WORM,FloorDropType.BERRY).map {resources?.initialGrant(it)}
+            if(food.all {it!=null})items.addProperty("birdFood",food.sumOf {it ?: 0})
+            resources?.initialGrant(FloorDropType.COIN)?.let {items.addProperty("shiningCoins",it)}
+            if(items.size()>0)add("startingItems",items)
+        }
         addProperty("leader",PartyManager.isLeader(client.player!!.uuid.toString()))
         val present=com.google.gson.JsonArray()
         // The shared server tab list establishes presence on this Safari island, not party membership alone.
@@ -374,7 +382,7 @@ object SafariPartySync {
             ?.sorted()?.forEach(present::add)
         add("present",present)
         add("locked",JsonObject().apply { current.locks.forEach { (id,biome) -> addProperty(id,biome.name) } })
-    }.toString()
+    }
     private fun sendH(action: String,body: JsonObject.()->Unit={}) = send("H",JsonObject().apply {
         addProperty("version",1);addProperty("action",action);body()
     }.toString())
@@ -497,18 +505,6 @@ object SafariPartySync {
             val species=spawn.groupValues[2].removeSuffix("s")
             val index=birds.indexOf(species)
             if(index>=0) { local[14+index]=(local[14+index]+if(spawn.groupValues[1]=="Two") 2 else 1).coerceAtMost(256);changed=true }
-        }
-        if(SafariMounds.outcome(text)!=null) {
-            val outcomeAt = System.currentTimeMillis()
-            pendingMoundHits.entries.removeIf { outcomeAt - it.value !in 0..2_000 }
-            val site = pendingMoundHits.keys.singleOrNull()
-            if (site != null) {
-                SafariTracking.ledger.current?.moundSurvey?.confirmBreak(site)
-                SafariDeveloper.event("Confirmed mound slot ${PartySyncSites.mounds.indexOf(site)} from break chat")
-            } else {
-                net.johnceo.sparklingmutuals.debug.SafariDeveloper.event("Mound break unassigned · ${pendingMoundHits.size} recent sites")
-            }
-            pendingMoundHits.clear()
         }
         if(local[26]!=0) local[24]=4
         if(changed) mark(public)
@@ -653,7 +649,6 @@ object SafariPartySync {
                 SafariTracking.ledger.current?.sparklingCaptures?.captured(species)!=true && notifiedSparks.add(species)) {
                 SafariDeveloper.event("Shared sparkling · $species")
                 SparklingEncounters.shared(species)
-                net.johnceo.sparklingmutuals.alerts.SparkleAutoParty.detected(species)
             }
         }
     }
@@ -777,11 +772,11 @@ object SafariPartySync {
     }
 
     internal fun objectiveSupplies(run: SafariRun?, biome: SafariBiome,
-        party: net.johnceo.sparklingmutuals.safari.PartySparklingState): List<Pair<String, Map<FloorDropType, Int>>> {
+        party: PartySparklingState, mode: SafariMode, afterClearBirds: Boolean = false): List<Pair<String, Map<FloorDropType, Int>>> {
         if (biome == SafariBiome.FOREST) {
             val current = state ?: return emptyList()
             if (run == null || run !== SafariTracking.ledger.current || !transport.ready ||
-                !party.ready || listOf("Bluebird", "Parakeet", "Macaw").none(party::needs)) return emptyList()
+                !party.ready || !afterClearBirds && listOf("Bluebird", "Parakeet", "Macaw").none { BiomeObjectiveConfig.needs(it, party, mode) }) return emptyList()
             val client = Minecraft.getInstance()
             return current.roster.filter { it in lastRoster }.mapNotNull { id ->
                 val items = startingFoodSlots.keys.associateWith { food ->
@@ -816,10 +811,10 @@ object SafariPartySync {
             player to snapshot
         }
     }
-    fun reset() {
+    fun reset(confirmedVisitEnd: Boolean=false) {
         critterSync.reset()
         entryDiscoveries.reset()
-        val current=state;transport.close(true,current?.nextSequence() ?: 0)
+        val current=state;transport.close(true,current?.nextSequence() ?: 0,confirmedVisitEnd)
         transport.newVisit()
         routing.reset();transport.usePrimary();bootstrapQueue.clear()
         state=null;lobby=null;world=null;began=0;sampleAt=0;helloAt=0;lastHello="";matchingParty=false
@@ -830,7 +825,7 @@ object SafariPartySync {
         reportQueue.clear();submittedReports.clear();biomeReportRetryAt.clear();biomeChatDue.clear();pendingReports.clear();discoveryReports.clear();notifiedSparks.clear();lastInstructionAt=0
         seenTroodon=0;appliedRun=null;appliedReports.clear()
         startingFoodBalances.clear()
-        pendingMoundHits.clear();openedWalls.clear()
+        openedWalls.clear()
         lastRenderSummary = ""
         acknowledgments.clear()
         instructionAcknowledgments.clear()

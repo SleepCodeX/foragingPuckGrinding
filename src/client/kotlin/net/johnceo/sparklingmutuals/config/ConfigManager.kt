@@ -6,6 +6,8 @@ import java.util.Properties
 import net.johnceo.sparklingmutuals.hud.SafariHud
 import net.johnceo.sparklingmutuals.safari.SafariBiome
 import net.johnceo.sparklingmutuals.safari.SafariMode
+import net.johnceo.sparklingmutuals.safari.SplitTimeFormat
+import net.johnceo.sparklingmutuals.safari.completion.BossPbCategory
 import net.johnceo.sparklingmutuals.safari.completion.SafariFullClear
 import net.johnceo.sparklingmutuals.safari.completion.SafariPersonalBests
 import net.minecraft.resources.Identifier
@@ -17,6 +19,27 @@ object ConfigManager {
     var highlightTeammates = true
     var showTeammateNames = true
     var partyCommandsEnabled = true
+    var finderJoinCards = true
+    var doomSoloPbChat = true
+    var doomDuoPbChat = true
+    var doomObservedSoloPbChat = true
+    var doomObservedDuoPbChat = true
+    var wumpaSoloPbChat = true
+    var wumpaDuoPbChat = true
+    var wumpaObservedSoloPbChat = true
+    var wumpaObservedDuoPbChat = true
+    var fullClearPbChat = true
+    var uniquePbChat = true
+    var partyUniquePbChat = true
+    fun showBossPbChat(species: String, category: BossPbCategory): Boolean {
+        val wumpa = species == "Wumpa"
+        return when (category) {
+            BossPbCategory.SOLO -> if (wumpa) wumpaSoloPbChat else doomSoloPbChat
+            BossPbCategory.DUO -> if (wumpa) wumpaDuoPbChat else doomDuoPbChat
+            BossPbCategory.OBSERVED_SOLO -> if (wumpa) wumpaObservedSoloPbChat else doomObservedSoloPbChat
+            BossPbCategory.OBSERVED_DUO -> if (wumpa) wumpaObservedDuoPbChat else doomObservedDuoPbChat
+        }
+    }
     var announceStartingItems = false
     var autoBiomeReports = true
     var hudSnapping = true
@@ -26,12 +49,12 @@ object ConfigManager {
     var fullClearHideFloorDropEsp = false
     var sparklingHideCritterEsp = false
     var sparklingHideFloorDropEsp = false
-    fun hideCritterEsp(mode: SafariMode = SafariFullClear.mode) = when(mode) {
+    fun hideCritterEsp(mode: SafariMode = SafariFullClear.mode) = !critterEspEnabled || when(mode) {
         SafariMode.UNIQUE -> uniqueHideCritterEsp
         SafariMode.FULL_CLEAR -> fullClearHideCritterEsp
         SafariMode.SPARKLING -> sparklingHideCritterEsp
     }
-    fun hideFloorDropEsp(mode: SafariMode = SafariFullClear.mode) = when(mode) {
+    fun hideFloorDropEsp(mode: SafariMode = SafariFullClear.mode) = !floorDropEspEnabled || when(mode) {
         SafariMode.UNIQUE -> uniqueHideFloorDropEsp
         SafariMode.FULL_CLEAR -> fullClearHideFloorDropEsp
         SafariMode.SPARKLING -> sparklingHideFloorDropEsp
@@ -63,6 +86,8 @@ object ConfigManager {
     var alwaysCelebrateSparkling = false
     var specialCatchStyle = 0
     var leechMode = false
+    var autoReconnectHypixel = false
+    var autoJoinSkyBlock = false
     var leechWhitelist = "JohnCEO _cj Rqach johnkuudra"
     var safariEntryCooldown = true
     var doomspiralThrowTimer = true
@@ -77,7 +102,23 @@ object ConfigManager {
     var hideyhoInsideOutside = true
     var hideHauntedPaintings = true
     var shinyDetection = true
+    var critterEspEnabled = true
+    var floorDropEspEnabled = true
+    var warpListRefresh = true
+    var customCritterNames = true
+        set(value) {
+            if (field != value) net.johnceo.sparklingmutuals.safari.ui.CritterNames.invalidateDisplay()
+            field = value
+        }
+    var hotspotHudEnabled = true
     var progressHud = true
+    var progressTracks = true
+    internal var progressRows = emptyMap<SafariBiome?, ProgressRowDisplay>()
+    internal fun progressRow(biome: SafariBiome?) = progressRows[biome] ?: ProgressRowDisplay.BAR_AND_COUNT
+    private fun progressRowKey(biome: SafariBiome?) = "progressRow." + (biome?.name?.lowercase() ?: "overall")
+    var splitsHud = true
+    var splitsShowSession = true
+    internal var splitsTimeFormat = SplitTimeFormat.MILLISECONDS
     var progressProfit = true
     var progressHotspot = true
     var countUniqueOnly = false
@@ -85,12 +126,19 @@ object ConfigManager {
     var lakeClearAlert = true
     var missingPanel = true
     var biomeObjectives = true
+    var objectiveCaptureReminder = true
+    var objectiveShinyReminder = true
+    internal var installedVersionHistory = InstalledVersionHistory()
+        private set
     var highlightBeeNests = true
     var highlightSnooperWalls = true
     var showBeeNests = true
     var showMoundCount = true
     var showSnooperWalls = true
     var showMoundStats = false
+    var removeIcyFrost = true
+    var recatchWaypoint = false
+    var leftClickGazerBed = true
     var removeDarkness = true
     var clearWater = true
     var waterOpacity = 60
@@ -124,12 +172,13 @@ object ConfigManager {
     var estimatedItemValue = true
     var estimatedChestValue = true
     var huntingBoxValue = true
+    var ubiksCubeTimer = false
     var phantomleafSolver = true
-    var runHistory = true
     var achievements = true
     var achievementSound = true
     var achievementsToParty = false
     var runCoinsInstaSell = false
+    var historyOwnerUuid = ""
     var hideCaptureChat = true
     var hideGroundCapsules = true
     var hideFlyingCapsules = true
@@ -141,11 +190,17 @@ object ConfigManager {
     val personalBests = SafariPersonalBests()
     private val flags = mapOf(::safariEntryCooldown to true, ::hudSnapping to true, ::doomspiralThrowTimer to true, ::doomspiralLottery to true, ::autoParty to false, ::autoPartyOnlineOnly to false, ::autoBiomeReports to true, ::uniqueHideCritterEsp to false, ::uniqueHideFloorDropEsp to false,
         ::fullClearHideCritterEsp to false, ::fullClearHideFloorDropEsp to false, ::allScannableCritterChecks to false,
-        ::sparklingHideCritterEsp to false, ::sparklingHideFloorDropEsp to false, ::announceStartingItems to false, ::hotspotAnnouncer to false, ::uniqueHotspotAnnouncer to false, ::fullClearHotspotAnnouncer to false, ::sparklingHotspotAnnouncer to false, ::highlightTeammates to true, ::showTeammateNames to true, ::partyCommandsEnabled to true, ::useCloudApi to true, ::fullClearMode to false, ::sparklingMode to false, ::sparklingProfitableShardEsp to true, ::profitableShardEsp to true, ::timesaveOnly to true, ::warpAlertsEnabled to false,
+        ::sparklingHideCritterEsp to false, ::sparklingHideFloorDropEsp to false, ::announceStartingItems to false, ::hotspotAnnouncer to false, ::uniqueHotspotAnnouncer to false, ::fullClearHotspotAnnouncer to false, ::sparklingHotspotAnnouncer to false, ::highlightTeammates to true, ::showTeammateNames to true, ::partyCommandsEnabled to true, ::finderJoinCards to true, ::useCloudApi to true, ::fullClearMode to false, ::sparklingMode to false, ::sparklingProfitableShardEsp to true, ::profitableShardEsp to true, ::timesaveOnly to true, ::warpAlertsEnabled to false,
         ::hideyhoAutoAccept to true, ::autoSelectSafariTicket to true, ::safariEntryAutoEnter to false, ::hideyhoInsideOutside to true, ::hideHauntedPaintings to true, ::shinyDetection to true,
-        ::progressHud to true, ::progressProfit to true, ::progressHotspot to true, ::hotspotShowAllPlayers to true, ::countUniqueOnly to false, ::profitableChecklist to true, ::lakeClearAlert to true, ::missingPanel to true, ::biomeObjectives to true,
-        ::highlightBeeNests to true, ::removeDarkness to true, ::clearWater to true, ::sparklingAlert to true, ::sparklingCatchCount to true,
-        ::sparklingPartyAnnouncer to true, ::catchCountPanel to false, ::autoClicker to true, ::candleHitbox to true, ::holdManagerOnKick to true, ::downtimeCommand to true, ::honeyHives to true, ::huntingBoxValue to true, ::shardSaleGuidance to true, ::skillOverflow to true, ::skillOverflowChat to true, ::skillOverflowNumbers to false, ::estimatedItemValue to true, ::estimatedChestValue to true, ::phantomleafSolver to true, ::runHistory to true, ::achievements to true, ::achievementSound to true, ::achievementsToParty to false, ::runCoinsInstaSell to false,
+        ::critterEspEnabled to true, ::floorDropEspEnabled to true, ::warpListRefresh to true, ::customCritterNames to true, ::hotspotHudEnabled to true, ::progressHud to true, ::progressTracks to true, ::splitsHud to true, ::splitsShowSession to true, ::progressProfit to true, ::progressHotspot to true, ::hotspotShowAllPlayers to true, ::countUniqueOnly to false, ::profitableChecklist to true, ::lakeClearAlert to true, ::missingPanel to true, ::biomeObjectives to true,
+        ::objectiveCaptureReminder to true, ::objectiveShinyReminder to true,
+        ::doomSoloPbChat to true, ::doomDuoPbChat to true, ::doomObservedSoloPbChat to true, ::doomObservedDuoPbChat to true,
+        ::wumpaSoloPbChat to true, ::wumpaDuoPbChat to true, ::wumpaObservedSoloPbChat to true, ::wumpaObservedDuoPbChat to true,
+        ::fullClearPbChat to true, ::uniquePbChat to true, ::partyUniquePbChat to true,
+        ::autoReconnectHypixel to false, ::autoJoinSkyBlock to false,
+        ::highlightBeeNests to true, ::removeIcyFrost to true, ::recatchWaypoint to false, ::leftClickGazerBed to true,
+        ::removeDarkness to true, ::clearWater to true, ::sparklingAlert to true, ::sparklingCatchCount to true,
+        ::sparklingPartyAnnouncer to true, ::catchCountPanel to false, ::autoClicker to true, ::candleHitbox to true, ::holdManagerOnKick to true, ::downtimeCommand to true, ::honeyHives to true, ::huntingBoxValue to true, ::ubiksCubeTimer to false, ::shardSaleGuidance to true, ::skillOverflow to true, ::skillOverflowChat to true, ::skillOverflowNumbers to false, ::estimatedItemValue to true, ::estimatedChestValue to true, ::phantomleafSolver to true, ::achievements to true, ::achievementSound to true, ::achievementsToParty to false, ::runCoinsInstaSell to false,
         ::hideCaptureChat to true, ::hideGroundCapsules to true, ::hideFlyingCapsules to true,
         ::experimentalCapsulePath to true, ::showCapsuleGuideThroughTerrain to true, ::gemzieGemAutoSelect to true,
         ::highlightSnooperWalls to true, ::showBeeNests to true, ::showMoundCount to true,
@@ -156,10 +211,19 @@ object ConfigManager {
     fun validCapsulePathWidth(value: Float?) = value?.takeIf { it.isFinite() }?.coerceIn(1f,5f) ?: 3f
     fun validSparklingSound(value: String?) = value?.trim()?.let(Identifier::tryParse)?.toString() ?: "minecraft:block.amethyst_block.chime"
 
-    fun init(configDirectory: Path) {
+    internal fun readSavedSettings() = Properties().apply {
+        if (Files.exists(configPath)) Files.newInputStream(configPath).use(::load)
+    }
+
+    fun init(configDirectory: Path, installedVersion: String? = null, recoverPreviousVersion: () -> String? = { null }) {
         configPath = configDirectory.resolve("sparkling-mutuals.properties")
-        val properties = if (Files.exists(configPath)) Properties() else FreshInstallDefaults.main()
-        if (Files.exists(configPath)) Files.newInputStream(configPath).use(properties::load)
+        val existing = Files.exists(configPath)
+        val properties = if (existing) readSavedSettings() else FreshInstallDefaults.main()
+        val savedVersions = InstalledVersionHistory.load(properties)
+        installedVersionHistory = savedVersions.launch(installedVersion, !existing, recoverPreviousVersion)
+        val versionChanged = installedVersionHistory != savedVersions ||
+            installedVersionHistory.installed != null && !InstalledVersionHistory.hasTrack(properties)
+        if (versionChanged) installedVersionHistory.save(properties)
         // Introduce the redesigned guidance once, then respect every subsequent saved choice.
         val introduceShardGuidance = properties.getProperty("migration.shardSaleGuidanceV2") != "true"
         if (introduceShardGuidance) {
@@ -172,10 +236,32 @@ object ConfigManager {
             properties.setProperty("repartyDelaySeconds","22")
             properties.setProperty("migration.sparkleWarpTimers22_27","true")
         }
+        val resetOptionalChecks = BiomeObjectiveConfig.migrateOptionalChecks(properties)
+        val enableHideyhoBanner = BannerConfig.migrateHideyhoBanner(properties)
+        val migratedCritterStyles = SafariEspConfig.migrateCritterStyles(properties)
+        personalBestConfig = PersonalBestConfig(configPath)
+        personalBestConfig.load(properties, personalBests)
+        loadSettings(properties)
+        if (introduceShardGuidance || updateWarpTimings || resetOptionalChecks || enableHideyhoBanner || migratedCritterStyles || versionChanged) {
+            PersonalBestConfig.write(configPath, properties, "Sparkling Mutuals configuration")
+        }
+    }
+
+    private fun loadSettings(properties: Properties) {
+        historyOwnerUuid = net.johnceo.sparklingmutuals.history.HistoryAccountId.normalize(properties.getProperty("history.ownerUuid", "")).orEmpty()
+        HotspotPreferences.load(properties)
+        progressRows = (listOf(null) + SafariBiome.entries).associateWith { biome ->
+            ProgressRowDisplay.entries.firstOrNull { it.name == properties.getProperty(progressRowKey(biome)) }
+                ?: ProgressRowDisplay.BAR_AND_COUNT
+        }
         settingsTheme = properties.getProperty("settingsTheme")?.toIntOrNull()?.coerceIn(0,33) ?: 4
+        splitsTimeFormat = SplitTimeFormat.entries.firstOrNull { it.name == properties.getProperty("splitsTimeFormat") }
+            ?: SplitTimeFormat.MILLISECONDS
         specialCatchAlert = properties.getProperty("specialCatchAlert")?.toBooleanStrictOrNull() ?: true
         alwaysCelebrateSparkling = properties.getProperty("alwaysCelebrateSparkling")?.toBooleanStrictOrNull() ?: false
-        specialCatchStyle = properties.getProperty("specialCatchStyle")?.toIntOrNull()?.coerceIn(0,40) ?: 0
+        specialCatchStyle = properties.getProperty("specialCatchStyle")?.toIntOrNull()
+            ?.coerceIn(0, net.johnceo.sparklingmutuals.ui.SparklingAlertStyle.CUSTOM_INDEX) ?: 0
+        CustomCatchCelebrations.load(properties)
         apiKey = properties.getProperty("apiKey", "")
         sparklingSound = validSparklingSound(properties.getProperty("sparklingSound"))
         runCompleteTitle = properties.getProperty("runCompleteTitle", "Run Complete").take(120).ifBlank { "Run Complete" }
@@ -205,61 +291,126 @@ object ConfigManager {
         doomspiralEmergenceTicks = properties.getProperty("doomspiralEmergenceTicks")?.toIntOrNull()?.coerceIn(1, 600) ?: 98
         doomspiralThrowLeadTicks = properties.getProperty("doomspiralThrowLeadTicks")?.toIntOrNull()?.coerceIn(0, 40) ?: 4
         SafariHud.load(properties)
-        personalBestConfig = PersonalBestConfig(configPath)
-        personalBestConfig.load(properties, personalBests)
         SafariFullClear.syncMode()
         SafariEspConfig.load(properties)
         SafariChatConfig.load(properties)
+        BiomeObjectiveConfig.load(properties)
         SafariFullClear.applyEspPreset()
         BannerConfig.load(properties)
         AppearanceConfig.load(properties)
-        if (introduceShardGuidance || updateWarpTimings) {
-            Files.createDirectories(configPath.parent)
-            PersonalBestConfig.write(configPath, properties, "Sparkling Mutuals configuration")
+    }
+
+    internal fun resetSettings() {
+        val previous = readSavedSettings()
+        val defaults = FreshInstallDefaults.main().apply {
+            for (key in previous.stringPropertyNames()) {
+                if (key.startsWith("updates.") || key.startsWith("standard.")) {
+                    setProperty(key, previous.getProperty(key))
+                }
+            }
+            installedVersionHistory.save(this)
+            setProperty("apiKey", apiKey)
+            setProperty("profitsTicketMode", profitsTicketMode.toString())
+            setProperty("runCoinsInstaSell", runCoinsInstaSell.toString())
+            setProperty("history.ownerUuid", historyOwnerUuid)
+            setProperty("hotspotAnnouncer", hotspotAnnouncer.toString())
+            setProperty("migration.shardSaleGuidanceV2", "true")
+            setProperty("migration.sparkleWarpTimers22_27", "true")
+            setProperty(BiomeObjectiveConfig.OPTIONAL_CHECKS_MIGRATION, "true")
+            setProperty(BannerConfig.HIDEYHO_MIGRATION, "true")
         }
+        PersonalBestConfig.write(configPath, defaults, "Sparkling Mutuals configuration")
+        try {
+            ContestConfig.resetSettings()
+        } catch (error: java.io.IOException) {
+            runCatching { PersonalBestConfig.write(configPath, previous, "Sparkling Mutuals configuration") }
+                .onFailure(error::addSuppressed)
+            throw error
+        }
+        loadSettings(defaults)
+        net.johnceo.sparklingmutuals.alerts.SparkleWarping.configurationChanged()
+    }
+
+    internal fun acknowledgeReleaseHighlights(version: String) {
+        val acknowledged = installedVersionHistory.acknowledge(version)
+        if (acknowledged == installedVersionHistory) return
+        installedVersionHistory = acknowledged
+        // Keep the rest of the saved config untouched when the player finishes reading.
+        runCatching {
+            val properties = Properties()
+            Files.newInputStream(configPath).use(properties::load)
+            acknowledged.save(properties)
+            PersonalBestConfig.write(configPath, properties, "Sparkling Mutuals configuration")
+        }.onFailure { org.slf4j.LoggerFactory.getLogger("sparkling-mutuals/updates").warn("Could not save release highlights state", it) }
     }
 
     fun save() {
-        Files.createDirectories(configPath.parent)
-        personalBestConfig.save(personalBests)
-        Properties().apply {
-            setProperty("apiKey", apiKey)
-            setProperty("runCompleteTitle", runCompleteTitle)
-            setProperty("runCompleteSound", runCompleteSound)
-            setProperty("runCompleteVolume", runCompleteVolume.coerceIn(0, 100).toString())
-            setProperty("sparklingSound", validSparklingSound(sparklingSound))
-            setProperty("sparklingSoundVolume", sparklingSoundVolume.coerceIn(0, 100).toString())
-            flags.forEach { (property, _) -> setProperty(property.name, property.get().toString()) }
-            setProperty("migration.shardSaleGuidanceV2", "true")
-            setProperty("migration.sparkleWarpTimers22_27","true")
-            setProperty("warpDelaySeconds", warpDelaySeconds.toString())
-            setProperty("repartyDelaySeconds",validRepartyDelay(repartyDelaySeconds).toString())
-            setProperty("sparkleWarpMode", sparkleWarpMode.toString())
-            setProperty("warpDuo", warpDuo)
-            setProperty("settingsTheme", settingsTheme.toString())
-            setProperty("specialCatchAlert", specialCatchAlert.toString())
-            setProperty("alwaysCelebrateSparkling", alwaysCelebrateSparkling.toString())
-            setProperty("specialCatchStyle", specialCatchStyle.toString())
-            setProperty("leechMode", leechMode.toString())
-            setProperty("leechWhitelist", leechWhitelist)
-            setProperty("doomspiralEmergenceTicks", doomspiralEmergenceTicks.coerceIn(1, 600).toString())
-            setProperty("doomspiralThrowLeadTicks", doomspiralThrowLeadTicks.coerceIn(0, 40).toString())
-            setProperty("safariTicketPreference", safariTicketPreference.coerceIn(0, 1).toString())
-            setProperty("profitsTicketMode", profitsTicketMode.coerceIn(0, 3).toString())
-            setProperty("showWhere", showWhere.coerceIn(0, 2).toString())
-            setProperty("waterOpacity", waterOpacity.toString())
-            biomeWaterOpacity.forEach { (biome, value) ->
-                setProperty("waterOpacity.${biome.name.lowercase()}", value.toString())
-            }
-            setProperty("capsuleHideDistance", validCapsuleDistance(capsuleHideDistance).toString())
-            setProperty("capsulePathWidth", validCapsulePathWidth(capsulePathWidth).toString())
-            net.johnceo.sparklingmutuals.alerts.WarpList.save(this)
-            SafariHud.save(this)
-            SafariEspConfig.save(this)
-            SafariChatConfig.save(this)
-            AppearanceConfig.save(this)
-            BannerConfig.save(this)
-            PersonalBestConfig.write(configPath, this, "Sparkling Mutuals configuration")
-        }
+        savePersonalBests()
+        saveSettings()
     }
+
+    internal fun savePersonalBests() = personalBestConfig.save(personalBests)
+
+    internal fun saveSettings() {
+        PersonalBestConfig.write(configPath, settingsProperties(readSavedSettings()), "Sparkling Mutuals configuration")
+    }
+
+    internal fun settingsProperties(base: Properties = Properties()) = base.apply {
+        HotspotPreferences.save(this)
+        remove("allowUncalibratedCapsuleEstimates")
+        remove("safariEntryDryRun")
+        remove("safariEntryApproach")
+        installedVersionHistory.save(this)
+        setProperty("apiKey", apiKey)
+        setProperty("history.ownerUuid", historyOwnerUuid)
+        setProperty("runCompleteTitle", runCompleteTitle)
+        setProperty("runCompleteSound", runCompleteSound)
+        setProperty("runCompleteVolume", runCompleteVolume.coerceIn(0, 100).toString())
+        setProperty("sparklingSound", validSparklingSound(sparklingSound))
+        setProperty("sparklingSoundVolume", sparklingSoundVolume.coerceIn(0, 100).toString())
+        flags.forEach { (property, _) -> setProperty(property.name, property.get().toString()) }
+        setProperty("migration.shardSaleGuidanceV2", "true")
+        setProperty("migration.sparkleWarpTimers22_27","true")
+        setProperty("warpDelaySeconds", warpDelaySeconds.toString())
+        setProperty("repartyDelaySeconds",validRepartyDelay(repartyDelaySeconds).toString())
+        setProperty("sparkleWarpMode", sparkleWarpMode.toString())
+        setProperty("warpDuo", warpDuo)
+        setProperty("settingsTheme", settingsTheme.toString())
+        setProperty("splitsTimeFormat", splitsTimeFormat.name)
+        progressRows.forEach { (biome, display) -> setProperty(progressRowKey(biome), display.name) }
+        setProperty("specialCatchAlert", specialCatchAlert.toString())
+        setProperty("alwaysCelebrateSparkling", alwaysCelebrateSparkling.toString())
+        setProperty("specialCatchStyle", specialCatchStyle.toString())
+        CustomCatchCelebrations.save(this)
+        setProperty("leechMode", leechMode.toString())
+        setProperty("leechWhitelist", leechWhitelist)
+        setProperty("doomspiralEmergenceTicks", doomspiralEmergenceTicks.coerceIn(1, 600).toString())
+        setProperty("doomspiralThrowLeadTicks", doomspiralThrowLeadTicks.coerceIn(0, 40).toString())
+        setProperty("safariTicketPreference", safariTicketPreference.coerceIn(0, 1).toString())
+        setProperty("profitsTicketMode", profitsTicketMode.coerceIn(0, 3).toString())
+        setProperty("showWhere", showWhere.coerceIn(0, 2).toString())
+        setProperty("waterOpacity", waterOpacity.toString())
+        biomeWaterOpacity.forEach { (biome, value) ->
+            setProperty("waterOpacity.${biome.name.lowercase()}", value.toString())
+        }
+        setProperty("capsuleHideDistance", validCapsuleDistance(capsuleHideDistance).toString())
+        setProperty("capsulePathWidth", validCapsulePathWidth(capsulePathWidth).toString())
+        net.johnceo.sparklingmutuals.alerts.WarpList.save(this)
+        SafariHud.save(this)
+        SafariEspConfig.save(this)
+        SafariChatConfig.save(this)
+        BiomeObjectiveConfig.save(this)
+        AppearanceConfig.save(this)
+        BannerConfig.save(this)
+    }
+
+    internal fun applySharedSettings(properties: Properties) {
+        PersonalBestConfig.write(configPath, properties, "Sparkling Mutuals configuration")
+        loadSettings(properties)
+        net.johnceo.sparklingmutuals.alerts.SparkleWarping.configurationChanged()
+    }
+
+    internal fun backUpSharedSettings(properties: Properties) =
+        PersonalBestConfig.write(configPath.resolveSibling("sparkling-mutuals.before-share.properties"), properties,
+            "Sparkling Mutuals settings before import")
 }

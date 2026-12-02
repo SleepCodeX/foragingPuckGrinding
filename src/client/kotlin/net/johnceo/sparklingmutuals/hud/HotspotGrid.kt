@@ -28,15 +28,17 @@ class HotspotGrid(val width: Int,count: Int) {
 }
 
 class HotspotGridPanel(private val players: List<SafariPartySync.HotspotRow>,private val rankColors: Map<String,Int>,
-    width: Int,private val grid: HotspotGrid=HotspotGrid(width,players.size)):
+    width: Int,private val runCount: Int,private val grid: HotspotGrid=HotspotGrid(width,players.size)):
     HudPanel("Hotspots",rows=emptyList(),titleIcon=null,widthOverride=width,heightOverride=grid.height) {
-    override fun draw(graphics: GuiGraphicsExtractor,x: Int,y: Int,scale: Float,style: PanelStyle,borderOverride: Int?) {
-        val font=HudFonts.font
+    override fun drawMeasured(graphics: GuiGraphicsExtractor,x: Int,y: Int,scale: Float,style: PanelStyle,borderOverride: Int?,metrics: DrawMetrics) {
+        val font=metrics.font
         graphics.pose().pushMatrix();graphics.pose().translate(x.toFloat(),y.toFloat());graphics.pose().scale(scale,scale)
         style.draw(graphics,grid.width,grid.height,borderOverride)
-        graphics.text(font,"Hotspots",6,6,HudRow.GOLD,true)
-        if(players.isEmpty()) graphics.text(font,"Waiting for party…",6,20,HudRow.GRAY,true)
-        players.take(4).forEachIndexed { i,player ->
+        val runsLabel = if (runCount == 1) "run" else "runs"
+        HudHeader.draw(graphics,style,title,HudRow.GOLD,grid.width,suffix=" · $runCount $runsLabel")
+        if(players.isEmpty()) graphics.text(font,"Waiting for party…",6,20,style.labels.resolve(HudRow.GRAY),HudFonts.shadow)
+        for (i in 0 until minOf(players.size, 4)) {
+            val player = players[i]
             val cell=grid.cell(i)
             val cellAlpha = (34 * (style.backgroundArgb ushr 24) / 255)
             if (cellAlpha > 0) graphics.fill(cell.x,cell.y,cell.x+cell.width,cell.y+cell.height,cellAlpha shl 24)
@@ -44,15 +46,15 @@ class HotspotGridPanel(private val players: List<SafariPartySync.HotspotRow>,pri
             val nameScale=minOf(1f,(cell.width-6).coerceAtLeast(1).toFloat()/font.width(player.name).coerceAtLeast(1))
             graphics.pose().pushMatrix();graphics.pose().translate((cell.x+3).toFloat(),(cell.y+3).toFloat())
             graphics.pose().scale(nameScale,nameScale)
-            graphics.text(font,player.name,0,0,nameColor,true)
+            graphics.text(font,player.name,0,0,nameColor,HudFonts.shadow)
             graphics.pose().popMatrix()
             fun biome(label: String,biome: SafariBiome?,line: Int) {
-                graphics.text(font,label,cell.x+3,cell.y+line,HudRow.GRAY,true)
-                graphics.text(font,biome?.label ?: "?",cell.x+15,cell.y+line,HotspotGrid.biomeColor(biome),true)
+                graphics.text(font,label,cell.x+3,cell.y+line,style.labels.resolve(HudRow.GRAY),HudFonts.shadow)
+                graphics.text(font,biome?.label ?: "?",cell.x+15,cell.y+line,HotspotGrid.biomeColor(biome),HudFonts.shadow)
             }
             biome("H:",player.actual,15);biome("A:",player.assigned,26)
-            graphics.text(font,"Wins",cell.x+3,cell.y+38,HudRow.GRAY,true)
-            graphics.text(font,player.wins.toString(),cell.x+28,cell.y+38,HudRow.GOLD,true)
+            graphics.text(font,"Wins",cell.x+3,cell.y+38,style.labels.resolve(HudRow.GRAY),HudFonts.shadow)
+            graphics.text(font,player.wins.toString(),cell.x+28,cell.y+38,style.values.resolve(HudRow.GOLD),HudFonts.shadow)
         }
         graphics.pose().popMatrix()
     }

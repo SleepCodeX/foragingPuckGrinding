@@ -2,6 +2,8 @@ package net.johnceo.sparklingmutuals.safari
 
 import net.johnceo.sparklingmutuals.safari.completion.SparklingChecks
 
+internal const val SAFARI_REWARD_SUMMARY = "SAFARI REWARD SUMMARY"
+
 /** Hypixel's entry notice may be inside one multiline component, as documented by v0.9.0. */
 object SafariMessages {
     fun forRun(raw: String, run: SafariRun?, inSafari: Boolean): List<String> = lines(raw,
@@ -10,8 +12,12 @@ object SafariMessages {
     private val separators = Regex("\\r?\\n|\\\\n")
     private val playerChat = Regex("^(?:(?:Party|Guild|Officer|Co-op|Coop)\\s*>|(?:From|To)\\s+|<\\w{1,16}>|(?:\\[[^]]+]\\s*)*\\w{1,16}(?:\\s*\\[[^]]+])*:)", RegexOption.IGNORE_CASE)
     private val entry = Regex("^(?:\\[[^]]+]\\s*)*(\\w{1,16}) entered Critter Safari!$")
+    private val joined = Regex("^(?:ᛜ\\s*)?(?:\\[[^]]+]\\s*)*([A-Za-z0-9_]{1,16}) joined the Critter Safari\\.$")
+    private val summons = Regex("^Party Leader, (?:\\[[^]\\r\\n]+] )*([A-Za-z0-9_]{1,16}), summoned you to their server\\.$")
     fun lines(raw: String, partyChecks: SparklingChecks? = null, fullClearRun: SafariRun? = null): List<String> {
-        if (playerChat.containsMatchIn(SafariRules.strip(raw))) {
+        val text = SafariRules.strip(raw)
+        val serverDialogue = text.startsWith("[NPC] ") || text.startsWith("[MOB] ")
+        if (!serverDialogue && playerChat.containsMatchIn(text)) {
             fullClearRun?.resources?.partyNotice(raw)
             partyChecks?.chat(raw, manualAllowed = true)
             fullClearRun?.manualBiomeReport(raw)
@@ -20,4 +26,6 @@ object SafariMessages {
         return raw.split(separators).map(SafariRules::strip).filter(String::isNotEmpty)
     }
     fun enteredBy(line: String, player: String) = entry.matchEntire(line)?.groupValues?.get(1).equals(player, true)
+    fun joinedBy(line: String, player: String) = joined.matchEntire(line)?.groupValues?.get(1).equals(player, true)
+    fun summoningLeader(line: String) = summons.matchEntire(line)?.groupValues?.get(1)
 }

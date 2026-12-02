@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.fabricmc.loader.api.FabricLoader
 import net.johnceo.sparklingmutuals.config.ConfigStorage
 import net.johnceo.sparklingmutuals.alerts.AlertManager
+import net.johnceo.sparklingmutuals.alerts.HypixelRecovery
 import net.johnceo.sparklingmutuals.commands.AlertCommand
 import net.johnceo.sparklingmutuals.commands.ApiKeyCommand
 import net.johnceo.sparklingmutuals.commands.PartyCommands
@@ -55,13 +56,18 @@ import org.slf4j.LoggerFactory
 object SparklingMutuals : ModInitializer {
     const val MOD_ID = "sparkling-mutuals"
     // Hunting Helper: compiled into Hunting Helper, so there is no "sparkling-mutuals" mod container to read the version from.
-    const val UPSTREAM_VERSION = "4.3.7"
+    const val UPSTREAM_VERSION = "5.1.0"
     private val logger = LoggerFactory.getLogger(MOD_ID)
 
     override fun onInitialize() {
         logger.info("Sparkling Mutuals loaded!")
         val configDirectory = ConfigStorage.migrate(FabricLoader.getInstance().configDir)
-        ConfigManager.init(configDirectory)
+        // Hunting Helper: What's New and the version history follow the bundled SM release (UPSTREAM_VERSION), not
+        // Hunting Helper's own version, since the release highlights are keyed by SM versions.
+        ConfigManager.init(configDirectory, UPSTREAM_VERSION) {
+            net.johnceo.sparklingmutuals.config.PreviousModVersion.fromLogs(FabricLoader.getInstance().gameDir.resolve("logs"))
+        }
+        net.johnceo.sparklingmutuals.config.ModUpdates.initialize(configDirectory)
         ContestConfig.init(configDirectory)
         registerCommands()
         registerFeatures()
@@ -72,6 +78,7 @@ object SparklingMutuals : ModInitializer {
         PartyCommands.register()
         ApiKeyCommand.register()
         SparklingCommand.register()
+        net.johnceo.sparklingmutuals.partyfinder.PartyFinder.register()
         SparklingLookup.register()
         net.johnceo.sparklingmutuals.safari.DoomspiralThrowTimer.register()
         DoomspiralLottery.register()
@@ -83,6 +90,7 @@ object SparklingMutuals : ModInitializer {
 
     private fun registerFeatures() {
         net.johnceo.sparklingmutuals.safari.SafariEntryCooldown.register()
+        net.johnceo.sparklingmutuals.contest.TicketRewardReminder.register()
         PartyManager.init()
         HideyhoQuest.register()
         HideyhoSpotter.register()
@@ -93,15 +101,17 @@ object SparklingMutuals : ModInitializer {
         TicketCounter.register()
         Achievements.register()
         PlaytimeReader.register()
+        net.johnceo.sparklingmutuals.history.SafariEncounterHistory.register()
         BeeNests.register()
         HoneyHives.register()
-        ContestTracker.register()
         PhantomleafSolver.register()
         net.johnceo.sparklingmutuals.skyblock.SkillOverflow.register()
+        net.johnceo.sparklingmutuals.skyblock.UbiksCubeTimer.register()
         net.johnceo.sparklingmutuals.skyblock.market.ShardSaleGuidance.register()
         SafariEsp.register()
         TeammateEsp.register()
         SafariIsland.register()
+        HypixelRecovery.register()
         SafariManagerGuard.register()
         net.johnceo.sparklingmutuals.safari.automation.entry.CjsSafariEntry.register()
         CapsulePreview.register()
@@ -122,6 +132,7 @@ object SparklingMutuals : ModInitializer {
             net.johnceo.sparklingmutuals.hud.HotspotHud.render(graphics)
             net.johnceo.sparklingmutuals.safari.SafariEntryCooldown.render(graphics)
             SafariTracking.render(graphics)
+            net.johnceo.sparklingmutuals.skyblock.UbiksCubeTimer.render(graphics)
             net.johnceo.sparklingmutuals.debug.SafariDeveloper.render(graphics, Minecraft.getInstance())
             net.johnceo.sparklingmutuals.hud.HotspotAssignmentAlert.render(graphics)
             SparklingEncounters.render(graphics)
@@ -134,6 +145,7 @@ object SparklingMutuals : ModInitializer {
     }
 
     private fun onClientTick(client: Minecraft) {
+        HypixelRecovery.tick(client)
         net.johnceo.sparklingmutuals.alerts.AutomatedCommands.tick(client)
         net.johnceo.sparklingmutuals.safari.SafariEntryCooldown.tick(client)
         net.johnceo.sparklingmutuals.skyblock.market.ShardSaleGuidance.tick(client)
@@ -142,6 +154,7 @@ object SparklingMutuals : ModInitializer {
         net.johnceo.sparklingmutuals.hud.SafariBanners.tick(client)
         JoinWelcome.tick(client)
         PartyManager.onClientTick(client)
+        net.johnceo.sparklingmutuals.partyfinder.PartyFinder.tick(client)
         TeammateEsp.tick(client)
         net.johnceo.sparklingmutuals.alerts.SparkleWarping.tick(client)
         net.johnceo.sparklingmutuals.alerts.SparkleAutoParty.tick(client)
@@ -152,9 +165,11 @@ object SparklingMutuals : ModInitializer {
         SafariAssist.onClientTick(client)
         net.johnceo.sparklingmutuals.safari.ClearWater.tick(client)
         SafariTracking.onClientTick(client)
+        net.johnceo.sparklingmutuals.skyblock.UbiksCubeTimer.tick(client)
         AlertManager.tick(client)
         net.johnceo.sparklingmutuals.sync.SafariPartySync.tick(client)
         net.johnceo.sparklingmutuals.hud.HotspotAssignmentAlert.tick(client)
+        net.johnceo.sparklingmutuals.history.HistoryAccountId.tick(client)
         RunHistory.tick(client)
         Achievements.tick(client)
         OwnStats.tick(client)
@@ -175,7 +190,7 @@ object SparklingMutuals : ModInitializer {
         net.johnceo.sparklingmutuals.safari.automation.SafariTicketSelect.tick(client)
         CapsulePreview.tick(client)
         DoomspiralLottery.tick(client)
-        if (!DoomspiralLottery.active) net.johnceo.sparklingmutuals.hud.SafariAlertSequence.tick()
+        net.johnceo.sparklingmutuals.hud.SafariAlertSequence.tick()
     }
 
     private fun resetSession() {
@@ -187,6 +202,7 @@ object SparklingMutuals : ModInitializer {
         net.johnceo.sparklingmutuals.skyblock.market.ShardSaleGuidance.reset()
         net.johnceo.sparklingmutuals.sync.SafariPartySync.reset()
         net.johnceo.sparklingmutuals.skyblock.SkillOverflow.reset()
+        net.johnceo.sparklingmutuals.skyblock.UbiksCubeTimer.reset()
         net.johnceo.sparklingmutuals.hud.SafariBanners.reset()
         net.johnceo.sparklingmutuals.safari.ClearWater.reset()
         net.johnceo.sparklingmutuals.hud.MaxWin.reset()
@@ -199,6 +215,7 @@ object SparklingMutuals : ModInitializer {
         CapsulePreview.reset()
         PartyCommands.reset()
         PartyManager.reset()
+        net.johnceo.sparklingmutuals.partyfinder.PartyFinder.reset()
         SafariSparklingMode.reset()
         AlertManager.cancelPendingAlert()
         net.johnceo.sparklingmutuals.hud.HotspotAssignmentAlert.reset()

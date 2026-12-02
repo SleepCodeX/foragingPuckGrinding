@@ -32,20 +32,28 @@ Bundled, unmodified Fabric mods for Minecraft 26.2:
   license and the bundled Kotlin libraries. Source and license:
   https://github.com/FabricMC/fabric-language-kotlin/tree/1.14.1%2Bkotlin.2.4.20
 - HM API (hm-api) 1.0.4+26.2 by AzureAaron, licensed under Apache-2.0. Required by Sparkling
-  Mutuals and nested unmodified, as the Sparkling Mutuals 4.3.7 JAR did; the original JAR
+  Mutuals and nested unmodified, as the Sparkling Mutuals 5.1.0 JAR does; the original JAR
   retains its license. Source: https://github.com/AzureAaron/hm-api
 
-Sparkling Mutuals 4.3.7 by JohnCEO and JohnKuudra is included as modified source code
-(packages net.johnceo.sparklingmutuals.*, assets/sparkling-mutuals) under its CC0-1.0
-dedication, licenses/sparkling-mutuals/LICENSE-CC0-1.0.txt. Its third-party notices
+Sparkling Mutuals 5.1.0 by JohnCEO and JohnKuudra (full-no-auto-update edition, without
+the auto-updater) is included as modified source code (packages
+net.johnceo.sparklingmutuals.*, assets/sparkling-mutuals) under the GNU Lesser General
+Public License v2.1 only (LGPL-2.1-only), licenses/sparkling-mutuals/LICENSE-LGPL-2.1-only.txt.
+Sparkling Mutuals' earlier CC0-1.0 dedication is preserved in
+licenses/sparkling-mutuals/SparklingMutuals-Original-CC0-1.0.txt. Its third-party notices
 (SkyHanni LGPL-2.1, SafariUtils, CritterMod, ShinyHunter, Nebulune, NotEnoughUpdates-REPO,
-SkyOcean) apply to the parts it adapted and are kept in licenses/sparkling-mutuals/.
-Upstream source: https://github.com/johnceoskyblock/sparkling-mutuals/tree/2b361320476d7e6e6a42390d4b1c3b7ab5e20731
-(tag v4.3.7). Hunting Helper's changes are marked "// Hunting Helper:" and listed in
-docs/SM-UPSTREAM.md.
+SkyOcean, SBO, HM API) apply to the parts it adapted and are kept in
+licenses/sparkling-mutuals/, with Sparkling Mutuals' own inventory in
+licenses/sparkling-mutuals/README.md.
+Upstream source: https://github.com/johnceoskyblock/sparkling-mutuals/tree/c87c53879dd0fb558a54de2f65fccc6a6234ce9a
+(tag v5.1.0). Hunting Helper's changes to that code are marked "// Hunting Helper:",
+listed in docs/SM-UPSTREAM.md, and are under the same LGPL-2.1-only terms. The complete
+corresponding source is published in this repository at each Hunting Helper release tag
+and in the sources JAR.
 
 Hunting Helper uses Fabric Loader's native nested-mod support. Upstream components
-retain their licenses. Hunting Helper's MIT license applies to its own code.
+retain their licenses. Hunting Helper's MIT license applies to its own code; the included
+Sparkling Mutuals code stays under LGPL-2.1-only.
 
 The Frost Hivethief menu artwork was generated for Hunting Helper.
 

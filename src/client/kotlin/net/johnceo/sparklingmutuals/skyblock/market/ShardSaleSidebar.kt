@@ -64,12 +64,12 @@ internal object ShardSaleSidebar {
             layout.scale=fitted.coerceIn(.5f,1f)
             layout.x=(if(screen.width-right>=left)right+6 else (left-6-width*layout.scale).toInt()).coerceAtLeast(0)/screen.width.toFloat()
         }
-        val scale=layout.effectiveScale(screen.width,screen.height,width,1).coerceAtMost(screen.width/width.toFloat())
+        val scale=layout.renderScale(screen.width,screen.height,width,1).coerceAtMost(screen.width/width.toFloat())
         val capacity=((screen.height-12)/scale-HEADER-FOOTER).toInt().div(ROW).coerceIn(1,37)
         val rows=((count+cols-1)/cols).coerceIn(1,capacity)
         val height=HEADER+rows*ROW+FOOTER
         if(!layout.hasSavedPosition)layout.y=((screen.height-height*scale)/2).coerceAtLeast(0f)/screen.height
-        val area=layout.bounds(screen.width,screen.height,width,height)
+        val area=layout.renderBounds(screen.width,screen.height,width,height)
         return ShardSidebarBounds(area.x,area.y,ceil(width*scale).toInt(),ceil(height*scale).toInt(),scale,rows,HEADER)
     }
     fun render(screen: AbstractContainerScreen<*>,g: GuiGraphicsExtractor,mx: Int,my: Int) {
@@ -85,7 +85,7 @@ internal object ShardSaleSidebar {
         val visible=rows.drop(scroll).take(capacity)
         val height=HEADER+area.rows*ROW+FOOTER
         val panel=object: HudPanel("Safari shard guidance",rows=emptyList(),titleIcon=null,widthOverride=WIDTH*cols,heightOverride=height) {
-            override fun draw(graphics: GuiGraphicsExtractor,x: Int,y: Int,scale: Float,style: PanelStyle,borderOverride: Int?) {
+            override fun drawMeasured(graphics: GuiGraphicsExtractor,x: Int,y: Int,scale: Float,style: PanelStyle,borderOverride: Int?,metrics: DrawMetrics) {
                 paint(graphics,x,y,scale,visible,rows.size,capacity,height,cols,area.rows)
             }
         }
@@ -103,15 +103,16 @@ internal object ShardSaleSidebar {
     private fun paint(g: GuiGraphicsExtractor,x: Int,y: Int,scale: Float,rows: List<SavedBoxRow>,count: Int,capacity: Int,height: Int,columns: Int,perColumn: Int) {
         val client=Minecraft.getInstance();val font=HudFonts.font
         g.pose().pushMatrix();g.pose().translate(x.toFloat(),y.toFloat());g.pose().scale(scale,scale)
-        AppearanceConfig.panels.getValue("shard_guidance").draw(g,WIDTH*columns,height)
-        fun text(s: String,x: Int,y: Int,color: Int=HudRow.WHITE)=g.text(font,s,x,y,color,true)
+        val style=AppearanceConfig.panels.getValue("shard_guidance")
+        style.draw(g,WIDTH*columns,height)
+        fun text(s: String,x: Int,y: Int,color: Int=HudRow.WHITE)=g.text(font,s,x,y,color,HudFonts.shadow)
         g.fill(3,3,WIDTH*columns-3,HEADER-5,0x332A2417)
         g.fill(3,3,5,HEADER-5,HudRow.GOLD)
-        text("§lSafari Shard Guidance",9,6,HudRow.GOLD)
-        text("Highest holding value first · Before tax",6,17,HudRow.GRAY)
+        net.johnceo.sparklingmutuals.hud.HudHeader.draw(g,style,"§lSafari Shard Guidance",HudRow.GOLD,WIDTH*columns,9)
+        text("Highest holding value first · Before tax",6,17,style.labels.resolve(HudRow.GRAY))
         val average=rows.firstNotNullOfOrNull {it.advice.sale?.average}
-        text("7d volume avg: "+(average?.let(ShardSalePresentation::compact) ?: "—")+" shards",6,28,HudRow.GRAY)
-        if(count==0)text("Open pages containing Safari shards",6,HEADER,HudRow.GRAY)
+        text("7d volume avg: "+(average?.let(ShardSalePresentation::compact) ?: "—")+" shards",6,28,style.labels.resolve(HudRow.GRAY))
+        if(count==0)text("Open pages containing Safari shards",6,HEADER,style.labels.resolve(HudRow.GRAY))
         rows.forEachIndexed {index,row->
             val top=HEADER+(index%perColumn)*ROW;val sale=row.advice.sale
             g.pose().pushMatrix();g.pose().translate((index/perColumn*WIDTH).toFloat(),0f)
@@ -121,8 +122,8 @@ internal object ShardSaleSidebar {
             text(name,6,top)
             text(action,WIDTH-6-font.width(action),top,color)
             val value=sale?.let {ShardSalePresentation.compact(it.recommended)+" coins"} ?: "—"
-            text((if(row.shard.amount==0L)"Each: " else "Value: ")+value,6,top+12,HudRow.GOLD)
-            text("7d volume: "+(sale?.weekly?.let(ShardSalePresentation::compact) ?: "—"),6,top+24,HudRow.GRAY)
+            text((if(row.shard.amount==0L)"Each: " else "Value: ")+value,6,top+12,style.values.resolve(HudRow.GOLD))
+            text("7d volume: "+(sale?.weekly?.let(ShardSalePresentation::compact) ?: "—"),6,top+24,style.labels.resolve(HudRow.GRAY))
             val label=ShardSalePresentation.volumeLabel(sale?.ratio)
             val tint=ShardSalePresentation.volumeColor(sale?.ratio)
             text(label,WIDTH-6-font.width(label),top+24,tint)
@@ -138,7 +139,7 @@ internal object ShardSaleSidebar {
                 g.fill(6,top+ROW-4,WIDTH-6,top+ROW-3,0x553B3B43)
             g.pose().popMatrix()
         }
-        text(if(count>capacity)"${scroll+1}–${minOf(scroll+capacity,count)} / $count · Scroll" else "$count shard types · Hover for details",6,height-11,HudRow.GRAY)
+        text(if(count>capacity)"${scroll+1}–${minOf(scroll+capacity,count)} / $count · Scroll" else "$count shard types · Hover for details",6,height-11,style.labels.resolve(HudRow.GRAY))
         if(count>capacity) {
             val track=perColumn*ROW
             val thumb=(track*capacity/count).coerceAtLeast(10)

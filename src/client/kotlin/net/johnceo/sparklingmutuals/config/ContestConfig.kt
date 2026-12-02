@@ -55,10 +55,26 @@ object ContestConfig {
     }
 
     private fun load() {
-        Properties().apply {
-            if (!Files.exists(configPath)) putAll(FreshInstallDefaults.contest())
-            if (Files.exists(configPath)) Files.newInputStream(configPath).use(::load)
+        loadSettings(readSavedSettings())
+    }
 
+    internal fun readSavedSettings() = if (Files.exists(configPath))
+        Properties().apply { Files.newInputStream(configPath).use(::load) } else FreshInstallDefaults.contest()
+
+    internal fun backUpSharedSettings(properties: Properties) =
+        PersonalBestConfig.write(configPath.resolveSibling("sparkling-mutuals-contest.before-share.properties"), properties,
+            "Sparkling Mutuals contest settings before import")
+
+    internal fun resetSettings() {
+        val defaults = FreshInstallDefaults.contest().apply {
+            ticketAnnouncements.forEach { (key, window) -> setProperty("ticketAnnounced.$key", window.toString()) }
+        }
+        PersonalBestConfig.write(configPath, defaults, "Sparkling Mutuals contest configuration")
+        loadSettings(defaults)
+    }
+
+    private fun loadSettings(properties: Properties) {
+        with(properties) {
             hudX = getProperty("hudX", "10").toIntOrNull() ?: 10
             hudY = getProperty("hudY", "10").toIntOrNull() ?: 10
             hudScale = getProperty("hudScale", "1.0")
@@ -106,7 +122,10 @@ object ContestConfig {
     fun save() {
         Files.createDirectories(configPath.parent)
 
-        Properties().apply {
+        PersonalBestConfig.write(configPath, settingsProperties(), "Sparkling Mutuals contest configuration")
+    }
+
+    internal fun settingsProperties() = Properties().apply {
             setProperty("hudX", hudX.toString())
             setProperty("hudY", hudY.toString())
             setProperty("hudScale", hudScale.toString())
@@ -127,9 +146,10 @@ object ContestConfig {
             setProperty("contestSound", contestSound)
             setProperty("contestSoundVolume", contestSoundVolume.toString())
 
-            Files.newOutputStream(configPath).use {
-                store(it, "Sparkling Mutuals contest configuration")
-            }
-        }
+    }
+
+    internal fun applySharedSettings(properties: Properties) {
+        PersonalBestConfig.write(configPath, properties, "Sparkling Mutuals contest configuration")
+        loadSettings(properties)
     }
 }

@@ -8,7 +8,7 @@ import net.azureaaron.hmapi.network.packet.s2c.HypixelS2CPacket
 import net.azureaaron.hmapi.network.packet.v2.s2c.PartyInfoS2CPacket
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.johnceo.sparklingmutuals.LocalChat
-import net.johnceo.sparklingmutuals.config.ConfigManager
+import net.johnceo.sparklingmutuals.safari.completion.PersonalBestPlayers
 import net.minecraft.client.Minecraft
 
 object PartyManager {
@@ -17,7 +17,8 @@ object PartyManager {
         private set
     val hasInfo get() = roster.known
     val continuity get() = roster.continuity
-    private val callbacks = mutableListOf<() -> Unit>()
+    private data class PendingLookup(val quietWhenSolo: Boolean, val onUpdated: () -> Unit)
+    private val callbacks = mutableListOf<PendingLookup>()
     private var requestedAt = 0L
     private var refreshAgain = false
 
@@ -25,7 +26,8 @@ object PartyManager {
         HypixelPacketEvents.HELLO.register(::handlePacket)
         HypixelPacketEvents.PARTY_INFO.register(::handlePacket)
         ClientReceiveMessageEvents.GAME.register { message, _ ->
-            if (PartyRosterSignals.changed(message.string)) Minecraft.getInstance().execute {
+            val change = PartyRosterSignals.change(message.string)
+            if (change != null) Minecraft.getInstance().execute {
                 roster.invalidate(); revision++
                 // A notification can arrive while a packet for the old party is in flight.
                 if (requestedAt != 0L) refreshAgain = true else requestPartyInfo()
@@ -50,7 +52,7 @@ object PartyManager {
                     revision++
                     val ready = callbacks.toList()
                     callbacks.clear()
-                    ready.forEach { it() }
+                    ready.forEach { it.onUpdated() }
                 }
             }
         }
@@ -64,26 +66,21 @@ object PartyManager {
         HypixelNetworking.sendPartyInfoC2SPacket(2)
     }
 
-    fun refreshPartyInfo(onUpdated: () -> Unit) {
+    fun refreshPartyInfo(quietWhenSolo: Boolean = false, onUpdated: () -> Unit) {
         if (!net.azureaaron.hmapi.utils.Utils.isOnHypixel()) return // Hunting Helper: see requestPartyInfo
-        callbacks.add(onUpdated)
+        callbacks.add(PendingLookup(quietWhenSolo, onUpdated))
         requestPartyInfo()
     }
-    fun withPartyInfo(onReady: () -> Unit) { if (hasInfo) onReady() else refreshPartyInfo(onReady) }
+    fun withPartyInfo(onReady: () -> Unit) { if (hasInfo) onReady() else refreshPartyInfo(onUpdated = onReady) }
 
     fun onClientTick(client: Minecraft) {
+        PersonalBestPlayers.tick(client)
         if (client.connection == null) { reset(); return }
         if (client.player == null) return
-        if (hasInfo) {
-            val members = getMembers().toSet()
-            val names = client.connection!!.onlinePlayers.filter { it.profile.id.toString() in members }.map { it.profile.name }
-            if (ConfigManager.personalBests.rememberParty(names))
-                ConfigManager.save()
-        }
         if (requestedAt != 0L && System.currentTimeMillis() - requestedAt > 5000) {
             requestedAt = 0
             refreshAgain = false
-            if (callbacks.isNotEmpty()) client.player?.sendSystemMessage(
+            if (callbacks.any { roster.shouldNotifyLookupTimeout(it.quietWhenSolo) }) client.player?.sendSystemMessage(
                 LocalChat.component("[SM] Party lookup timed out. Try again."))
             callbacks.clear()
         }
@@ -99,6 +96,13 @@ object PartyManager {
         val connection = client.connection ?: return false
         if (!hasTeammates(client)) return false
         net.johnceo.sparklingmutuals.alerts.AutomatedCommands.send(connection,"pc $message")
+        return true
+    }
+
+    fun sendTrackedPartyChat(client:Minecraft,message:String,guard:()->Boolean,sent:()->Unit,dropped:()->Unit):Boolean {
+        val connection=client.connection ?: return false
+        if(!hasTeammates(client))return false
+        net.johnceo.sparklingmutuals.alerts.AutomatedCommands.sendGuardedParty(connection,message,guard,sent,dropped)
         return true
     }
 

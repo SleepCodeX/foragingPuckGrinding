@@ -37,6 +37,12 @@ object WorldRenderCompat {
                     .setNormal(pose,line.normal.x.toFloat(),line.normal.y.toFloat(),line.normal.z.toFloat()).setLineWidth(width)
         }
     }
+    fun capsulePathType(name: String, depth: WorldDepthMode, afterShaders: Boolean = false): RenderType =
+        renderType(name, depth = depth, afterShaders = afterShaders)
+
+    fun honeyHiveWaypointType(): RenderType =
+        renderType("honeyhive_lines", depth = WorldDepthMode.THROUGH_TERRAIN)
+
     fun renderType(name: String, filled: Boolean = false, cull: Boolean? = false, depth: WorldDepthMode = WorldDepthMode.THROUGH_TERRAIN, afterShaders: Boolean = false): RenderType {
         val builder = RenderPipeline.builder(
             if (filled) RenderPipelines.DEBUG_FILLED_SNIPPET else RenderPipelines.LINES_SNIPPET)
@@ -98,7 +104,30 @@ object WorldRenderCompat {
         }
     }
 
-    fun label(context: LevelRenderContext, text: String, color: Int, x: Double, y: Double, z: Double, scale: Float) {
+    fun label(context: LevelRenderContext, text: String, color: Int, x: Double, y: Double, z: Double, scale: Float,
+        background: Int = 0x40000000, shadow: Boolean = false) {
+        labelComponent(context,Component.literal(net.johnceo.sparklingmutuals.safari.ui.CritterNames.display(text)),color,x,y,z,scale,background,shadow)
+    }
+
+    /** SafariUtils' fixed vanilla-size, full-bright marker titles; sparkling titles animate per character. */
+    fun markerLabel(context: LevelRenderContext, text: String, color: Int, x: Double, y: Double, z: Double, sparkling: Boolean) {
+        val shown=net.johnceo.sparklingmutuals.safari.ui.CritterNames.display(text)
+        val component=Component.empty()
+        val suffix=Regex(" [0-9]+m$").find(shown)?.value.orEmpty()
+        val title=if(suffix.isEmpty())shown else shown.dropLast(suffix.length)
+        if(sparkling) {
+            val phase=(System.currentTimeMillis()%4000L)/4000f
+            title.forEachIndexed { index, ch ->
+                val rgb=java.awt.Color.HSBtoRGB((phase+index*.035f)%1f,.55f,1f) and 0xFFFFFF
+                component.append(Component.literal(ch.toString()).withStyle {it.withColor(rgb)})
+            }
+        } else component.append(title)
+        if(suffix.isNotEmpty())component.append(Component.literal(suffix).withStyle {it.withColor(0xAAAAAA)})
+        labelComponent(context,component,if(sparkling) -1 else color,x,y,z,.025f,0x40000000,false)
+    }
+
+    private fun labelComponent(context: LevelRenderContext, shown: Component, color: Int, x: Double, y: Double, z: Double,
+        scale: Float, background: Int, shadow: Boolean) {
         val client = Minecraft.getInstance()
         val camera = client.gameRenderer.smCamera
         val pos = camera.position()
@@ -107,9 +136,9 @@ object WorldRenderCompat {
         poses.translate(x - pos.x, y - pos.y, z - pos.z)
         poses.mulPose(camera.rotation())
         poses.scale(scale, -scale, scale)
-        context.submitNodeCollector().submitText(poses, -client.font.width(text) / 2f, 0f,
-            Component.literal(text).visualOrderText, false, Font.DisplayMode.SEE_THROUGH,
-            LightCoordsUtil.FULL_BRIGHT, color, 0x40000000, 0)
+        context.submitNodeCollector().submitText(poses, -client.font.width(shown) / 2f, 0f,
+            shown.visualOrderText, shadow, Font.DisplayMode.SEE_THROUGH,
+            LightCoordsUtil.FULL_BRIGHT, color, background, 0)
         poses.popPose()
     }
 }

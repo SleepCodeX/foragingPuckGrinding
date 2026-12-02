@@ -25,6 +25,7 @@ class HudLayout(private val defaultX: Float, private val defaultY: Float, privat
     private var basePanelWidth=0
     private var basePanelHeight=0
     private var lastGeometry: IntArray?=null
+    private var lastPixelRatio = 0f
     var expansion=HudExpansion.DOWN_RIGHT
         set(value) {
             if(field==value)return
@@ -35,13 +36,21 @@ class HudLayout(private val defaultX: Float, private val defaultY: Float, privat
         }
     private var referenceWidth = defaultReferenceWidth
     private var referenceHeight = defaultReferenceHeight
-    fun effectiveScale(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int): Float {
-        if (referenceWidth <= 0 || referenceHeight <= 0) return scale
-        val adapted = scale * minOf(screenWidth / referenceWidth, screenHeight / referenceHeight)
-        return minOf(adapted, screenWidth.coerceAtLeast(1).toFloat() / panelWidth.coerceAtLeast(1),
+    fun effectiveScale(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int, pixelRatio: Float = lastPixelRatio): Float {
+        val limit = minOf(screenWidth.coerceAtLeast(1).toFloat() / panelWidth.coerceAtLeast(1),
             screenHeight.coerceAtLeast(1).toFloat() / panelHeight.coerceAtLeast(1))
+        val adapted = if (referenceWidth <= 0 || referenceHeight <= 0) scale
+            else scale * minOf(screenWidth / referenceWidth, screenHeight / referenceHeight)
+        // Preserve legacy geometry when pixel alignment is disabled.
+        val fitted = if (pixelRatio > 0 || referenceWidth > 0 && referenceHeight > 0) minOf(adapted,limit) else adapted
+        return HudRaster.scale(fitted,pixelRatio,limit)
     }
-    fun bounds(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int): HudBounds {
+    fun renderScale(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int) =
+        effectiveScale(screenWidth,screenHeight,panelWidth,panelHeight,HudFonts.pixelRatio)
+    fun renderBounds(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int) =
+        bounds(screenWidth,screenHeight,panelWidth,panelHeight,HudFonts.pixelRatio)
+    fun bounds(screenWidth: Int, screenHeight: Int, panelWidth: Int, panelHeight: Int, pixelRatio: Float = lastPixelRatio): HudBounds {
+        lastPixelRatio = pixelRatio
         if(basePanelWidth<=0)basePanelWidth=panelWidth.coerceAtLeast(1)
         if(basePanelHeight<=0)basePanelHeight=panelHeight.coerceAtLeast(1)
         lastGeometry=intArrayOf(screenWidth,screenHeight,panelWidth,panelHeight)
@@ -84,11 +93,12 @@ class HudLayout(private val defaultX: Float, private val defaultY: Float, privat
             properties.setProperty("hud.$id.referenceHeight", referenceHeight.toString())
         }
     }
-    fun reset() { lastGeometry=null; basePanelWidth=0;basePanelHeight=0;expansion=HudExpansion.DOWN_RIGHT;hasSavedPosition=false; x = defaultX; y = defaultY; scale = defaultScale }
+    fun reset() { lastPixelRatio=0f;lastGeometry=null; basePanelWidth=0;basePanelHeight=0;expansion=HudExpansion.DOWN_RIGHT;hasSavedPosition=false; x = defaultX; y = defaultY; scale = defaultScale }
 }
 
 enum class SafariHud(private val defaultLabel: String, val layout: HudLayout) {
     PROGRESS("Safari progress", HudLayout(.015f, .22f)), MISSING("Missing critters", HudLayout(.72f, .22f)),
+    SPLITS("Safari splits", HudLayout(.18f, .17777778f, .6f, 640f, 360f)),
     PROFITABLE("Profitable mobs", HudLayout(.72f, .30f, .6f,640f,360f)),
     LAKE_CLEARED("Lake Cleared", HudLayout(.40f, .14f, 1.5f,640f,360f)),
     OBJECTIVES("Biome Objectives", HudLayout(.72f, .62f)),
@@ -103,17 +113,20 @@ enum class SafariHud(private val defaultLabel: String, val layout: HudLayout) {
     DOOM_THROW("Doomspiral throw timer", HudLayout(.40f, .56f, 1.5f)),
     HOTSPOT("Hotspot GUI", HudLayout(.8109375f, .71944445f, .6f,640f,360f)),
     ENTRY_COOLDOWN("Safari entry cooldown", HudLayout(.40f, .65f)),
+    TICKET_REWARDS("Ticket rewards reminder", HudLayout(.35f, .08f)),
     SHARD_GUIDANCE("Shard sale guidance", HudLayout(.75f,.2f)),
     HUNTING_BOX_VALUE("Hunting Box value", HudLayout(.35f,.1f)),
+    UBIKS_CUBE("Ubik's Cube Cooldown", HudLayout(.0140625f, .08888889f, .6f, 640f, 360f)),
     DEVELOPER("Safari developer", HudLayout(.34f, .24f)),
     // Hunting Helper: the Hunter trades box (hunting/HuntingHuds.kt).
     HUNTING_TRADES("Hunter trades", HudLayout(.014f, .53f, .6f, 640f, 360f));
     val label get() = if (this == MISSING && net.johnceo.sparklingmutuals.config.ConfigManager.sparklingMode)
         "Unchecked critters" else defaultLabel
+    internal val editionEnabled get() = this != WARP || !net.johnceo.sparklingmutuals.config.SafariSettings.standardEdition
     companion object {
-        val available get() = entries.filter { when(it) { SHARD_GUIDANCE,HUNTING_BOX_VALUE -> net.johnceo.sparklingmutuals.skyblock.market.HuntingBoxHuds.available(it); DEVELOPER -> net.johnceo.sparklingmutuals.debug.SafariDeveloper.enabled; else -> true } }
-        fun load(properties: Properties) = entries.forEach { it.layout.load(properties, it.name.lowercase()) }
-        fun save(properties: Properties) = entries.forEach { it.layout.save(properties, it.name.lowercase()) }
+        val available get() = entries.filter { it.editionEnabled && when(it) { SHARD_GUIDANCE,HUNTING_BOX_VALUE -> net.johnceo.sparklingmutuals.skyblock.market.HuntingBoxHuds.available(it); DEVELOPER -> net.johnceo.sparklingmutuals.debug.SafariDeveloper.enabled; else -> true } }
+        fun load(properties: Properties) = entries.filter { it.editionEnabled }.forEach { it.layout.load(properties, it.name.lowercase()) }
+        fun save(properties: Properties) = entries.filter { it.editionEnabled }.forEach { it.layout.save(properties, it.name.lowercase()) }
         fun resetDefaults() = load(net.johnceo.sparklingmutuals.config.FreshInstallDefaults.main())
     }
 }

@@ -140,6 +140,22 @@ object HuntingConfig {
         }.onFailure { logger.warn("Could not save hunting settings", it) }
     }
 
+    /**
+     * Mode preset for /unique and /fullclear. Uniques: one catch per species is done (Uniques only on) and collected
+     * quest items are hidden. Full Clear: quotas count again (Uniques only off). Sparkling keeps the settings.
+     * Returns the chat line to show, or null when nothing applies.
+     */
+    fun presetFor(mode: net.johnceo.sparklingmutuals.safari.SafariMode): String? {
+        when (mode) {
+            net.johnceo.sparklingmutuals.safari.SafariMode.UNIQUE -> { uniquesOnly = true; hideCollectedQuestItems = true }
+            net.johnceo.sparklingmutuals.safari.SafariMode.FULL_CLEAR -> uniquesOnly = false
+            else -> return null
+        }
+        save()
+        return if (uniquesOnly) "Hunting Helper: Uniques only on, collected quest items hidden."
+            else "Hunting Helper: Uniques only off, quotas count again."
+    }
+
     /** Restores every default except the migration markers. */
     internal fun resetForTests() {
         val markers = listOf(critterModSettingsImported, critterModRunsImported, journalSettingsImported, journalRunsImported, themeApplied)

@@ -33,7 +33,8 @@ object SafariBanners {
         val current=SafariTracking.ledger.current
         if(current!==run) { run=current;fired.clear();cooldown.clear();chamberTarget=null;previousBiome=null;feeder=0;heldFood=0 }
     }
-    fun fire(kind: BannerKind,biome: SafariBiome?=null,critter: String?=null,text: String?=null,preview: Boolean=false,location: String?=null) {
+    fun fire(kind: BannerKind,biome: SafariBiome?=null,critter: String?=null,text: String?=null,preview: Boolean=false,location: String?=null,
+        visible: () -> Boolean = { true }, onStart: () -> Unit = {}) {
         if(!kind.supported) return
         if(!preview && kind==BannerKind.HIDEYHO_LOCATION &&
             (!SafariAssist.inSafari || SafariAssist.biome!=SafariBiome.HAUNTED || SafariFullClear.mode==SafariMode.SPARKLING)) return
@@ -54,10 +55,11 @@ object SafariBanners {
         val contest = kind.name.startsWith("CONTEST_") || kind == BannerKind.TICKET
         SafariAlertSequence.queue.submit(this, notice.duration, kind to formatted,
             valid = { Minecraft.getInstance().player != null && (preview ||
-                BannerConfig.enabled && BannerConfig.options.getValue(kind).enabled &&
+                visible() && BannerConfig.enabled && BannerConfig.options.getValue(kind).enabled &&
                 (contest || SafariTracking.ledger.current === requestRun) &&
                 (kind != BannerKind.HIDEYHO_LOCATION || SafariAssist.inSafari && SafariAssist.biome==SafariBiome.HAUNTED && SafariFullClear.mode != SafariMode.SPARKLING)) },
             finish = { activeBanner = null }) {
+            onStart()
             if (!notice.soundOnly) activeBanner = ActiveBanner(notice, now())
             AlertSounds.play(Minecraft.getInstance(), notice.sound, notice.volume, notice.pitch)
         }
@@ -90,11 +92,8 @@ object SafariBanners {
         if(PartyManager.hasInfo && roster!=null && roster.size>1 && roster.all { id -> client.connection?.onlinePlayers?.any { it.profile.id.toString()==id }==true })
             once("full-party",BannerKind.FULL_PARTY)
         val party=SafariSparklingMode.state
-        if(biome!=null && (SafariFullClear.mode!=SafariMode.SPARKLING || party.ready)) {
-            val targets=biome.critters.filter { SafariFullClear.mode!=SafariMode.SPARKLING || party.needs(it.name) }
-            if(targets.isNotEmpty() && current.completed(SafariFullClear.mode,targets,party,localOnly=true)==targets.size)
-                once("biome:$biome",BannerKind.BIOME_DONE,biome)
-        }
+        if (biome != null && current.completion.reportReady(current, biome, SafariFullClear.mode, party))
+            once("biome:$biome", BannerKind.BIOME_DONE, biome)
         val currentFeeder=current.birds.feederCount
         if(previousBiome==SafariBiome.FOREST && biome==SafariBiome.FOREST && feeder>0 && currentFeeder==0)
             encounter(BannerKind.FEEDER_EMPTY,SafariBiome.FOREST)
@@ -131,14 +130,14 @@ object SafariBanners {
         val active=activeBanner ?: return
         val preview=previewPanel();val window=client.window;val width=window.guiScaledWidth;val height=window.guiScaledHeight
         val anchor=preview.bounds(SafariHud.BANNER,width,height)
-        val base=SafariHud.BANNER.layout.effectiveScale(width,height,preview.width(HudFonts.font::width),preview.height)
+        val base=SafariHud.BANNER.layout.renderScale(width,height,preview.width(HudFonts.font::width),preview.height)
         val maxWidth=((width-10)/base).toInt().coerceAtLeast(32)
         val text=Component.literal(active.notice.text).withStyle { it.withBold(BannerConfig.font in setOf(1,3)).withItalic(BannerConfig.font in setOf(2,3)) }
         val lines=HudFonts.font.split(text,(maxWidth-16).coerceAtLeast(16))
         val frameWidth=(lines.maxOfOrNull(HudFonts.font::width) ?: 0)+16
         val frameHeight=18+(lines.size-1).coerceAtLeast(0)*12
         val scale=minOf(base,(height-10f)/frameHeight)
-        val area=SafariHud.BANNER.layout.bounds(width,height,frameWidth,frameHeight)
+        val area=SafariHud.BANNER.layout.renderBounds(width,height,frameWidth,frameHeight)
         val x=area.x.toFloat()
         val y=area.y.toFloat()
         draw(g,active.notice.text,active.notice.color,active.alpha(now()),active.remaining(now()),x,y,scale,maxWidth)
@@ -171,7 +170,7 @@ object SafariBanners {
             g.fill(start.toInt(),top,(start+length).toInt(),top+1,(alpha shl 24) or blend(color,0xFFFFFF,.32f));g.pose().popMatrix()
         }
         bar(BannerConfig.topBar,inset);bar(BannerConfig.bottomBar,height-inset-1)
-        lines.forEachIndexed { i,line -> g.text(font,line,(width-font.width(line))/2,5+i*12,accent,BannerConfig.shadow) }
+        lines.forEachIndexed { i,line -> g.text(font,line,(width-font.width(line))/2,5+i*12,accent,BannerConfig.shadow && HudFonts.shadow) }
         g.pose().popMatrix()
     }
 }

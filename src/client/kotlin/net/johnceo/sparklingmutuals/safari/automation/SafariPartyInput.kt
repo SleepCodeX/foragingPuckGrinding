@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.johnceo.sparklingmutuals.api.HypixelApi
 import net.johnceo.sparklingmutuals.commands.PartyChat
 import net.johnceo.sparklingmutuals.config.ConfigManager
+import net.johnceo.sparklingmutuals.contest.ContestPartyTickets
 import net.johnceo.sparklingmutuals.contest.ContestTracker
 import net.johnceo.sparklingmutuals.party.PartyManager
 import net.johnceo.sparklingmutuals.party.PartyRosterSignals
@@ -27,6 +28,7 @@ object SafariPartyInput {
     private var requestedAt = 0L
     val pending get() = queue.pending
     val pendingKick get() = queue.pendingKick
+    val pendingReward get() = queue.pendingReward
     val pendingDowntime get() = queue.pendingDowntime
     val overflowReadiness get() = queue.overflowReadiness
     val overflowKick get() = queue.overflowKick
@@ -54,6 +56,7 @@ object SafariPartyInput {
             if (SafariDowntime.partyResetSignal(text)) {
                 resetPending()
                 ContestTracker.clearPartyContest()
+                ContestTracker.clearPartyTicketReports()
             }
             SafariDowntime.chat(text, SafariManagerGuard.activeRun(client), client.player?.name?.string.orEmpty())
             return
@@ -61,24 +64,29 @@ object SafariPartyInput {
         val chat = PartyChat.parse(text) ?: return
         // Reports only suppress duplicate announcements; they never release a readiness or kick hold.
         SafariDowntime.observeAnnouncement(chat.body)
+        // Older clients include "ticket" in their reminder, which would be mistaken for a confirmation.
         if (chat.body.contains(", still waiting on ticket earned confirmation message", true)) return
         val contest = ContestTracker.contestWaiting().isNotEmpty() && confirmsTicket(chat.body)
         val downtime = contest || ConfigManager.downtimeCommand &&
             (chat.body.matches(Regex("^!dt(?:\\s+.*)?$", RegexOption.IGNORE_CASE)) ||
                 SafariDowntime.readyMessage(chat.body) || SafariDowntime.ticketMessage(chat.body))
-        val kick = ConfigManager.holdManagerOnKick && SafariManagerGuard.inSafariInstance() &&
-            chat.body.contains("kick", true)
-        if (!downtime && !kick) return
+        val kick = SafariManagerGuard.tracksKickReports() && SafariManagerGuard.inSafariInstance() &&
+            SafariManagerGuard.isKickReport(chat.body)
+        val contestTicket = ContestPartyTickets.reportsTicket(chat.body)
+        val rewardFull = net.johnceo.sparklingmutuals.contest.RewardPartyStatus.parse(chat.body)
+        if (!downtime && !kick && !contestTicket && rewardFull == null) return
         displayNames[chat.sender.lowercase()] = chat.sender
         // Duplicate delivery on GAME/CHAT is idempotent while identity is pending.
-        queue.add(EntryPartyMessage(text.take(1024), chat.sender.lowercase(), client.level, kick, downtime))
+        queue.add(EntryPartyMessage(text.take(1024), chat.sender.lowercase(), client.level, kick, downtime,
+            contestTicket = contestTicket, rewardFull = rewardFull))
         tick(client)
     }
     fun tick(client: Minecraft) {
         val contest = ContestTracker.contestWaiting().isNotEmpty()
         if (!ConfigManager.downtimeCommand && !contest) queue.disableDowntime()
-        if (!ConfigManager.holdManagerOnKick) queue.disableKick()
-        if (!ConfigManager.downtimeCommand && !ConfigManager.holdManagerOnKick && !contest) { resetPending(); return }
+        val trackKickReports = SafariManagerGuard.tracksKickReports()
+        if (!trackKickReports) queue.disableKick()
+        if (!ConfigManager.downtimeCommand && !trackKickReports && !contest && !pending) return
         val world = client.level ?: return
         queue.observeWorld(world)
         val connection = client.connection ?: return
@@ -89,6 +97,7 @@ object SafariPartyInput {
             return
         }
         val roster = PartyManager.withLocal(self.uuid.toString())?.mapTo(HashSet(), SafariEntryPresence::normalize) ?: return
+        val teammates = roster - SafariEntryPresence.normalize(self.uuid.toString())
         connection.onlinePlayers.forEach { info ->
             val id = SafariEntryPresence.normalize(info.profile.id.toString())
             if (id in roster) {
@@ -127,6 +136,8 @@ object SafariPartyInput {
             if (id != null) {
                 queue.remove(key)
                 if (id !in roster) return@forEach
+                if (item.contestTicket) ContestTracker.recordPartyTicket(client, id, item.receivedAt, teammates)
+                item.rewardFull?.let { net.johnceo.sparklingmutuals.contest.TicketRewardReminder.partyReport(id, it, roster) }
                 if (contest && item.downtime && PartyChat.parse(item.text)?.body?.let(::confirmsTicket) == true)
                     ContestTracker.confirmPartyTicket(id, item.receivedAt)
                 if (item.downtime && ConfigManager.downtimeCommand) queue.validated(id,

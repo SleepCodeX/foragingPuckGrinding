@@ -1,10 +1,16 @@
 package net.johnceo.sparklingmutuals.safari.esp
 
+import java.util.UUID
+import net.johnceo.sparklingmutuals.config.BiomeObjectiveConfig
 import net.johnceo.sparklingmutuals.safari.PartySparklingState
+import net.johnceo.sparklingmutuals.safari.SafariAreaMap
 import net.johnceo.sparklingmutuals.safari.SafariBiome
+import net.johnceo.sparklingmutuals.safari.SafariMode
 import net.johnceo.sparklingmutuals.safari.SafariRoster
 import net.johnceo.sparklingmutuals.safari.SafariRules
 import net.johnceo.sparklingmutuals.safari.SafariRun
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 
 /** Identification, palette and quadrant limits adapted from Nebulune a573283 (BSD-3-Clause). */
 data class EspEntity(val type: String, val texture: String? = null, val shulker: String? = null,
@@ -13,29 +19,63 @@ data class EspMob(val name: String, val biome: SafariBiome, val color: Int, val 
 data class EspDrop(val id: Int, val x: Int, val y: Int, val z: Int)
 data class EspCaptureCandidate(val id: Int, val species: String, val display: Boolean, val mound: Boolean,
     val rangeSquared: Double, val aimSquared: Double)
+internal data class EspCapsuleTarget(val id: UUID, val species: String, val box: AABB, val display: Boolean)
+internal data class EspCapsuleEscape(val species: String, val brokeOut: Boolean)
 object SafariEspRules {
     private val throwMessage = Regex("^You threw a (?:Masterful )?Critter Capsule at the (.+)!$")
-    private val escapeMessage = Regex("^The (.+?) (?:escaped your (?:Masterful )?Critter Capsule|dodged your critter capsule)[!.]?$")
+    private val escapeMessage = Regex("^The (.+?) (escaped your (?:Masterful )?Critter Capsule|dodged your critter capsule)\\b", RegexOption.IGNORE_CASE)
     fun labelSpecies(raw: String) = SafariRules.strip(raw).let { SafariRules.sparklingSpecies(it) ?: SafariRoster.named(it)?.name }
+    internal fun isCapturingLabel(raw: String?) =
+        raw?.let(SafariRules::strip)?.trimStart()?.startsWith("CAPTURING", ignoreCase = true) == true
+
+    internal fun nearCaptureMarker(dx: Double, dy: Double, dz: Double) =
+        dx * dx + dz * dz <= .75 * .75 && kotlin.math.abs(dy) <= 2.5
     fun thrownSpecies(text: String) = throwMessage.matchEntire(text)?.groupValues?.get(1)?.let(::labelSpecies)
-    fun escapedSpecies(text: String) = escapeMessage.matchEntire(text)?.groupValues?.get(1)?.let(::labelSpecies)
+    internal fun capsuleEscape(text: String): EspCapsuleEscape? {
+        val match = escapeMessage.find(text) ?: return null
+        val species = labelSpecies(match.groupValues[1]) ?: return null
+        return EspCapsuleEscape(species, match.groupValues[2].startsWith("escaped", ignoreCase = true))
+    }
+    fun escapedSpecies(text: String) = capsuleEscape(text)?.species
+    internal fun hideonForm(species: String) = species == "Hideonfloor" || species == "Hideonwall"
+
+    /** Use exact hits first. A close display can represent a larger server hitbox than the visible model. */
+    internal fun capsuleAim(eye: Vec3, limit: Vec3, targets: List<EspCapsuleTarget>, confirmedSpecies: Boolean = false,
+        visible: (Vec3) -> Boolean): Map<String, UUID> {
+        fun hit(box: AABB) = if (box.contains(eye)) eye else box.clip(eye, limit).orElse(null)
+        val exact = targets.mapNotNull { target -> hit(target.box)?.let { target to eye.distanceToSqr(it) } }
+            .minByOrNull { it.second }?.first
+        if (exact != null) return mapOf(exact.species to exact.id)
+
+        // The server-confirmed species allows the wider capsule contact area on native bodies too.
+        // Leave two possible bodies of that species unresolved.
+        return targets.filter { target ->
+            (confirmedSpecies || target.display && eye.distanceToSqr(target.box.center) <= 64.0) &&
+                hit(target.box.inflate(if (confirmedSpecies) .6 else .45)) != null && visible(target.box.center)
+        }.groupBy { it.species }.mapNotNull { (species, options) ->
+            options.singleOrNull()?.let { species to it.id }
+        }.toMap()
+    }
     fun profitableEsp(species: String, enabled: Boolean) = enabled &&
         net.johnceo.sparklingmutuals.config.SafariEspConfig.profitableEnabled(species) &&
         species in net.johnceo.sparklingmutuals.commands.ProfitableCritters.cachedSpecies()
     fun neededForRun(species: String, mound: Boolean, run: SafariRun?, fullClear: Boolean, profitable: Boolean = true,
         party: PartySparklingState? = null) =
         if (fullClear) true
+        else if (!BiomeObjectiveConfig.allowsEsp(species, SafariMode.UNIQUE, run)) false
         else if (profitableEsp(species, profitable)) true
-        else if (species == "Rockmite" && mound) (run?.captureProgress(species) ?: 0) == 0 || party?.needs(species) == true
+        else if (species == "Rockmite" && mound) (run?.captureProgress(species) ?: 0) == 0 ||
+            party?.let { BiomeObjectiveConfig.needs(species, it, SafariMode.UNIQUE) } == true
         else (run?.captureProgress(species) ?: 0) == 0 && run?.uniqueUnavailable(species) != true && run?.sharedCritterComplete(species, net.johnceo.sparklingmutuals.safari.SafariMode.UNIQUE) != true
     @Suppress("UNUSED_PARAMETER")
     fun neededForSparkling(species: String, mound: Boolean, party: PartySparklingState, profitable: Boolean,
         run: SafariRun? = null, uuid: java.util.UUID? = null, now: Long = System.currentTimeMillis()): Boolean {
+        if (run?.sparklingChecks?.wumpaPrerequisite(species, party) == true && run.captureProgress("Wumpa") == 0 &&
+            run.captureProgress(species) == 0) return true
         if (net.johnceo.sparklingmutuals.safari.completion.ScannableCritterChecks.pending(species,run,party)) return true
         if (profitableEsp(species, profitable)) return true
         if (species == "Honeybug" || species == "Rockmite" && !mound) return false
         if (species == "Doomspiral" || species == "Wumpa") return party.needs(species) && (run?.captureProgress(species) ?: 0) == 0
-        if (run?.sparklingChecks?.wumpaPrerequisite(species, party) == true && run.captureProgress(species) == 0) return true
         if (!party.needs(species)) return false
         if (mound && species == "Rockmite") return run?.sparklingComplete(species, party) != true
         return false // Automatic checking needs no ordinary critter highlight or per-UUID linger.
@@ -44,7 +84,7 @@ object SafariEspRules {
     /** Structures are sources, not uncaught critters. Every actual critter needs a live species label. */
     fun requiresCaptureLabel(species: String, type: String) = !(species == "Rockmite" && type == "item_display")
     fun requiresModelLabel(species: String, type: String) = captureModel(type) && !(species == "Rockmite" && type == "item_display")
-    fun modelVisible(x: Float, y: Float, z: Float) = listOf(x, y, z).all { it.isFinite() } &&
+    fun modelVisible(x: Float, y: Float, z: Float) = x.isFinite() && y.isFinite() && z.isFinite() &&
         maxOf(kotlin.math.abs(x), kotlin.math.abs(y), kotlin.math.abs(z)) > .001f
     fun capturedDisplay(species: String, candidates: List<EspCaptureCandidate>) = candidates.filter {
         it.species == species && it.display && !it.mound && it.rangeSquared <= 80.0 * 80
@@ -89,6 +129,7 @@ object SafariEspRules {
         EspMob("Wumpa", SafariBiome.ICY, 0xFF645A5A.toInt(), listOf(EspEntity("ravager")))
     )
     private val byType = mobs.flatMap { mob -> mob.identifiers.map { it.type to (mob to it) } }.groupBy({ it.first }, { it.second })
+    internal fun canIdentify(type: String) = type in byType
     fun identify(entity: EspEntity): EspMob? {
         if (entity.type.endsWith("display") && entity.invisible) return null
         if (entity.type == "silverfish" && (entity.invisible || entity.passengers)) return null
@@ -123,6 +164,9 @@ object SafariEspRules {
         z >= 0 -> SafariBiome.CAVERN
         else -> SafariBiome.ICY
     }
+    internal fun critterBiomeAt(x: Double, y: Double, z: Double): SafariBiome? =
+        if (SafariAreaMap.isForestCanopy(x, y, z)) SafariBiome.FOREST else biomeAt(x, z)
+
     fun visible(inSafari: Boolean, enabled: Boolean, onlyInBiome: Boolean, player: SafariBiome?, mob: SafariBiome?) =
         inSafari && enabled && mob != null && (!onlyInBiome || player != null && player == mob)
     private class DropGroup(var minimum: EspDrop, var count: Int = 1)

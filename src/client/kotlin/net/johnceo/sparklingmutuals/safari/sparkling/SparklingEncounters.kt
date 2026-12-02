@@ -68,9 +68,10 @@ object SparklingEncounters {
 
     internal fun shared(name: String) {
         requestAlert(SparklingNotice(UUID.randomUUID(), name, "Party discovery"))
+        net.johnceo.sparklingmutuals.alerts.SparkleAutoParty.detected(name)
     }
 
-    internal fun doomspiralRevealed() {
+    internal fun doomspiralRevealed(@Suppress("UNUSED_PARAMETER") visible: () -> Boolean) {
         requestAlert(SparklingNotice(UUID.randomUUID(), "Doomspiral", "Haunted Biome"))
     }
 
@@ -101,7 +102,7 @@ object SparklingEncounters {
     }
     private fun requestAlert(notice: SparklingNotice, alreadyAlertedByParticle: Boolean = false) {
         if (memory.alert(notice.id, ConfigManager.sparklingAlert, notice.name)) {
-            if (DoomspiralLottery.active && notice.name == "Doomspiral") {
+            if (DoomspiralLottery.pendingOrActive && notice.name == "Doomspiral") {
                 if (alreadyAlertedByParticle) {
                     net.johnceo.sparklingmutuals.hud.SafariAlertSequence.queue.clear(this) { it == SparklingAlert.UNKNOWN }
                     queuedParticle = null
@@ -141,7 +142,7 @@ object SparklingEncounters {
         if (useTicket && !net.johnceo.sparklingmutuals.hud.SafariAlertSequence.queue.busy) {
             val text = "Party sparkling found. Use a Safari ticket to join."
             graphics.text(HudFonts.font, text, (client.window.guiScaledWidth - HudFonts.font.width(text)) / 2,
-                client.window.guiScaledHeight / 4, HudRow.GOLD, true)
+                client.window.guiScaledHeight / 4, HudRow.GOLD, HudFonts.shadow)
         }
         if (!SafariAssist.inSafari && !net.johnceo.sparklingmutuals.safari.SafariIsland.onIsland) return
         val notice = banner ?: return
@@ -162,16 +163,18 @@ object SparklingEncounters {
         graphics.fill(0, 0, 3, height, frame); graphics.fill(width - 3, 0, width, height, frame)
         fun centered(text: String, y: Float, scale: Float, textColor: Int) {
             graphics.pose().pushMatrix(); graphics.pose().translate(width / 2f, y); graphics.pose().scale(scale, scale)
-            graphics.text(HudFonts.font, text, -HudFonts.font.width(text) / 2, 0, textColor, true)
+            graphics.text(HudFonts.font, text, -HudFonts.font.width(text) / 2, 0, textColor,HudFonts.shadow)
             graphics.pose().popMatrix()
         }
-        val titleScale = minOf(4f, (width - 16f) / HudFonts.font.width(panel.title))
+        val heading=style.title(panel.title)
+        val titleScale = minOf(4f, (width - 16f) / HudFonts.font.width(heading).coerceAtLeast(1))
         val subtitleScale = minOf(2f, (width - 16f) / maxOf(HudFonts.font.width(name), HudFonts.font.width(where)))
         val top = height / 2f - (HudFonts.font.lineHeight * titleScale + 22 + HudFonts.font.lineHeight * subtitleScale * 2) / 2
-        centered(panel.title, top, titleScale, color)
+        centered(heading, top, titleScale, style.header.resolve(color))
         val white = (alpha shl 24) or 0xFFFFFF
         panel.rows.forEachIndexed { index, row -> centered(row.label,
-            top + HudFonts.font.lineHeight * titleScale + 14 + index * (HudFonts.font.lineHeight * subtitleScale + 4), subtitleScale, white) }
+            top + HudFonts.font.lineHeight * titleScale + 14 + index * (HudFonts.font.lineHeight * subtitleScale + 4), subtitleScale,
+            if(index==0)white else style.labels.resolve(white)) }
     }
     fun playSound(client: Minecraft): SimpleSoundInstance? {
         if (ConfigManager.sparklingSoundVolume <= 0) return null
