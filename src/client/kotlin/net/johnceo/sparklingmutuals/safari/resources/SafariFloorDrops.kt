@@ -1,6 +1,7 @@
 package net.johnceo.sparklingmutuals.safari.resources
 
 import net.johnceo.sparklingmutuals.config.SafariEspConfig
+import net.johnceo.sparklingmutuals.config.BiomeObjectiveConfig
 import net.johnceo.sparklingmutuals.config.ConfigManager
 import net.johnceo.sparklingmutuals.safari.PartySparklingState
 import net.johnceo.sparklingmutuals.safari.SafariAssist
@@ -23,9 +24,7 @@ class FloorDropState {
         FloorDropType.LIME, FloorDropType.PURPLE, FloorDropType.ORANGE -> amount(type) == 0
         FloorDropType.ICEBREAKER -> mode == SafariMode.FULL_CLEAR && amount(type) == 0
         FloorDropType.COIN -> mode != SafariMode.SPARKLING || party.needs("Gimmiegold") || profitableGimmiegold
-        FloorDropType.INCENSE -> (acquired[type] ?: 0) < 4 && (inventoryPeak[type] ?: 0) < 4 &&
-            if (mode == SafariMode.SPARKLING) party.needs("Doomspiral")
-            else party.needs("Gimmiegold") || amount(type) < 4
+        FloorDropType.INCENSE -> amount(type) < 4 && (mode != SafariMode.SPARKLING || party.needs("Doomspiral"))
         FloorDropType.WORM, FloorDropType.BERRY, FloorDropType.SEEDS -> true
         FloorDropType.GENERIC -> false
     }
@@ -102,11 +101,10 @@ class FloorDropState {
         fun caught(name: String) = (run?.count(name) ?: 0) > 0
         val fullClear = mode == SafariMode.FULL_CLEAR
         return when (biome) {
-            SafariBiome.CAVERN -> (fullClear || party.needs("Gemzie") || mode == SafariMode.UNIQUE && !caught("Gemzie")) &&
+            SafariBiome.CAVERN -> (fullClear || BiomeObjectiveConfig.needs("Gemzie", party, mode) || mode == SafariMode.UNIQUE && !caught("Gemzie")) &&
                 listOf(FloorDropType.LIME, FloorDropType.PURPLE, FloorDropType.ORANGE).any { needed(it, mode, party) }
-            SafariBiome.FOREST -> configured && (fullClear || listOf("Bluebird", "Parakeet", "Macaw").any {
-                party.needs(it) || mode == SafariMode.UNIQUE && !caught(it)
-            })
+            SafariBiome.FOREST -> configured && (mode != SafariMode.SPARKLING ||
+                listOf("Bluebird", "Parakeet", "Macaw").any(party::needs))
             SafariBiome.HAUNTED -> configured && (needed(FloorDropType.COIN, mode, party, profitableGimmiegold) || needed(FloorDropType.INCENSE, mode, party))
             SafariBiome.ICY -> fullClear && needed(FloorDropType.ICEBREAKER, mode, party)
             else -> false
@@ -117,18 +115,26 @@ class FloorDropState {
 
 object SafariFloorDrops {
     val state = FloorDropState()
+    private val sourceObjectives = mapOf(
+        FloorDropType.LIME to "Gemzie", FloorDropType.PURPLE to "Gemzie", FloorDropType.ORANGE to "Gemzie",
+        FloorDropType.COIN to "Gimmiegold", FloorDropType.INCENSE to "Doomspiral",
+        FloorDropType.WORM to "Parakeet", FloorDropType.BERRY to "Bluebird", FloorDropType.SEEDS to "Macaw")
+    internal fun sourceHighlightEnabled(type: FloorDropType) =
+        sourceObjectives[type]?.let { SafariEspConfig.styledHighlight(it) } ?: true
     private fun profitableGimmiegold() = SafariFullClear.mode == SafariMode.SPARKLING &&
         SafariEspRules.profitableEsp("Gimmiegold", ConfigManager.sparklingProfitableShardEsp)
     fun selected(drop: PredictedFloorDrop, incenseIds: Set<Int>): Boolean {
         val type = drop.type ?: return false
         // Hunting Helper: quest-item filter and Hunter-trade exception (hunting/QuestDropFilter.kt).
         net.johnceo.sparklingmutuals.hunting.QuestDropFilter.decide(type)?.let { return it && SafariEspConfig.groups.getValue("floor").enabled }
-        if (SafariEspConfig.floorAlwaysOn(type)) return SafariEspConfig.groups.getValue("floor").enabled
-        if(type == FloorDropType.INCENSE && net.johnceo.sparklingmutuals.sync.SafariPartySync.doomSummoned()) return false
-        if (type == FloorDropType.GENERIC) return SafariEspConfig.rewardDrops && SafariEspConfig.groups.getValue("floor").enabled
         val mode = SafariFullClear.mode
+        val run = SafariTracking.ledger.current
+        if (!SafariEspConfig.groups.getValue("floor").enabled || !sourceHighlightEnabled(type)) return false
+        if (run?.gems?.placed(type) == true) return false
+        if(type == FloorDropType.INCENSE && net.johnceo.sparklingmutuals.sync.SafariPartySync.doomSummoned()) return false
+        if (SafariEspConfig.floorAlwaysOn(type)) return true
+        if (type == FloorDropType.GENERIC) return SafariEspConfig.rewardDrops
         val party = SafariSparklingMode.state
-        if (SafariTracking.ledger.current?.gems?.placed(type) == true) return false
         return (type != FloorDropType.INCENSE || drop.id in incenseIds) && enabled(drop.biome) &&
             state.needed(type, mode, party, profitableGimmiegold())
     }

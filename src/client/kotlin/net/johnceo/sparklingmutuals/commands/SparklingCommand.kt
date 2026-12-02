@@ -4,10 +4,15 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.johnceo.sparklingmutuals.config.ConfigManager
+import net.johnceo.sparklingmutuals.config.HotspotPreferencesScreen
 import net.johnceo.sparklingmutuals.LocalChat
 import net.johnceo.sparklingmutuals.config.SafariConfigScreen
+import net.johnceo.sparklingmutuals.config.ReleaseHighlights
+import net.johnceo.sparklingmutuals.config.SettingsTarget
+import net.johnceo.sparklingmutuals.config.UpdateDetailsScreen
 import net.johnceo.sparklingmutuals.contest.ContestGui
 import net.johnceo.sparklingmutuals.history.importing.LogImporter
+import net.johnceo.sparklingmutuals.history.RunHistory
 import net.johnceo.sparklingmutuals.history.ui.HistoryScreen
 import net.johnceo.sparklingmutuals.honeyhives.HoneyHives
 import net.johnceo.sparklingmutuals.safari.SafariMode
@@ -30,6 +35,11 @@ object SparklingCommand {
         val client = Minecraft.getInstance()
         client.execute { client.setScreenAndShow(screen()) }
         return 1
+    }
+    private fun openSettings(target: SettingsTarget? = null) = open {
+        // Hunting Helper: SettingsScreens opens Hunting Helper's settings in place of SafariConfigScreen.
+        val settings = net.johnceo.sparklingmutuals.config.SettingsScreens.create(null, target)
+        ReleaseHighlights.pending(ConfigManager.installedVersionHistory)?.let { UpdateDetailsScreen(settings, it) } ?: settings
     }
 
     fun register() {
@@ -60,16 +70,19 @@ object SparklingCommand {
                 }) }
             }
             dispatcher.register(ClientCommands.literal("newsession").executes { context ->
-                net.johnceo.sparklingmutuals.history.RunHistory.newSession().fold(
-                    { context.source.sendFeedback(LocalChat.component("[SM] Previous session saved. New session started.")); 1 },
-                    { context.source.sendError(LocalChat.component("[SM] Could not save the new session. See latest.log.")); 0 }
-                )
+                RunHistory.startNewSession(context.source::sendFeedback, context.source::sendError)
             })
             dispatcher.register(
                 historyShortcuts
-                    // Hunting Helper: SettingsScreens opens Hunting Helper's settings in place of SafariConfigScreen.
-                    .executes { open { net.johnceo.sparklingmutuals.config.SettingsScreens.create(null, null) } }
-                    .then(ClientCommands.literal("config").executes { open { net.johnceo.sparklingmutuals.config.SettingsScreens.create(null, null) } })
+                    .executes { openSettings() }
+                    .then(FinderCommand.command<FabricClientCommandSource>(Minecraft.getInstance()::schedule) {
+                        net.johnceo.sparklingmutuals.partyfinder.PartyFinderScreen.open()
+                    })
+                    .then(ClientCommands.literal("config").executes { openSettings() })
+                    .then(ClientCommands.literal("objectives").executes {
+                        openSettings(net.johnceo.sparklingmutuals.config.HudConfigLinks.target(
+                            net.johnceo.sparklingmutuals.hud.SafariHud.OBJECTIVES))
+                    })
                     .then(ClientCommands.literal("help").executes { context ->
                         CommandHelp.localLines().forEach { context.source.sendFeedback(LocalChat.component(it)) }; 1
                     })
@@ -77,9 +90,8 @@ object SparklingCommand {
                     .then(ClientCommands.literal("history")
                         .then(ClientCommands.literal("import")
                             .then(ClientCommands.argument("folder", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes {
-                                LogImporter.runImport(java.nio.file.Path.of(
-                                    com.mojang.brigadier.arguments.StringArgumentType.getString(it, "folder").replace("\"", ""))); 1 })
-                            .executes { LogImporter.runImport(LogImporter.defaultLogs()); 1 })
+                                LogImporter.runImport(com.mojang.brigadier.arguments.StringArgumentType.getString(it, "folder")) })
+                            .executes { LogImporter.runImport() })
                         .executes { open { HistoryScreen(null) } })
                     .then(ClientCommands.literal("debug").executes { context ->
                         SafariEsp.debug(Minecraft.getInstance())
@@ -105,14 +117,14 @@ object SparklingCommand {
                         1
                     })
             )
-            dispatcher.register(ClientCommands.literal("hotspot").executes {
-                ConfigManager.hotspotAnnouncer = !ConfigManager.hotspotAnnouncer
-                ConfigManager.save()
-                it.source.sendFeedback(LocalChat.component("[SM] Hotspot assigning " + if (ConfigManager.hotspotAnnouncer) "on." else "off."))
-                if (ConfigManager.hotspotAnnouncer)
-                    it.source.sendFeedback(LocalChat.component("[SM] Hotspot parties work best when all party members are using Sparkling Mutuals for the hotspot assignments"))
-                1
-            })
+            dispatcher.register(ClientCommands.literal("hotspot")
+                .executes {
+                    HotspotToggle.set(!ConfigManager.hotspotAnnouncer, { message -> it.source.sendFeedback(message) }, manual=true)
+                    1
+                }
+                .then(ClientCommands.literal(HotspotToggle.PREFERENCES_SUBCOMMAND).executes {
+                    open { HotspotPreferencesScreen() }
+                }))
             dispatcher.register(ClientCommands.literal("rates").executes { SparklingRates.show(it.source) })
             for (alias in listOf("profit", "profits")) {
                 val command = ClientCommands.literal(alias).executes { ProfitableCritters.show(it.source) }
@@ -122,6 +134,7 @@ object SparklingCommand {
                 }
                 dispatcher.register(command)
             }
+            dispatcher.register(TicketCommand.command())
             dispatcher.register(ClientCommands.literal("captures").executes { open { CatchCountScreen() } })
             dispatcher.register(ClientCommands.literal("unique").executes { mode(it.source, SafariMode.UNIQUE) })
             dispatcher.register(ClientCommands.literal("sparkle").executes { mode(it.source, SafariMode.SPARKLING) })

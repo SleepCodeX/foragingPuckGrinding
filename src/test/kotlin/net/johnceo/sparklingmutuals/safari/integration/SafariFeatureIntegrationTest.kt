@@ -1,5 +1,6 @@
 package net.johnceo.sparklingmutuals.safari.integration
 
+import net.johnceo.sparklingmutuals.config.WithOptionalSparklingChecks
 import net.johnceo.sparklingmutuals.config.Accordion
 import net.johnceo.sparklingmutuals.config.Category
 import net.johnceo.sparklingmutuals.config.ConfigEditorBoolean
@@ -49,16 +50,17 @@ class SafariFeatureIntegrationTest {
         }
         inspect(SafariSettings())
         assertTrue(switches.size >= 40, "Inspect nested GUI options, including panel borders")
-        val exceptions = setOf("customization.biomeBorders", "modes.sparkling.allScannable", "warp.autoPartyOnlineOnly", "safari.alerts.alwaysCelebrate", "tracking.progressHud.hotspot", "espGeneral.floorVisibility.icebreaker", "warp.autoEnter", "warp.leech", "skyblock.helpers.skillOverflowNumbers", "tracking.capturesHud.enabled", "history.instaSell", "history.toParty", "warp.enabled", "espGeneral.floorVisibility.generic", "miria.warning.five", "party.startingItems",
-            "espGeneral.boxes", "esp.biomeColors.enabled", "esp.floorDrops.visibility.icebreaker", "esp.floorDrops.visibility.generic",
+        val exceptions = setOf("safari.gambling.doomspiral", "safari.capture.recatch", "modes.unique.remainingChecks", "esp.nameplates.colors.fixedColor", "esp.nameplates.critters.litterbug", "warp.autoReconnectHypixel", "warp.autoJoinSkyBlock", "esp.nameplates.colors.uniqueColors", "esp.nameplates.colors.rarityColors", "esp.nameplates.distance", "esp.nameplates.colors.entityColorOverride", "customization.biomeBorders", "modes.sparkling.allScannable", "warp.autoPartyOnlineOnly", "safari.alerts.alwaysCelebrate", "tracking.progressHud.hotspot", "espGeneral.floorVisibility.icebreaker", "warp.autoEnter", "warp.leech", "skyblock.helpers.skillOverflowNumbers", "tracking.capturesHud.enabled", "history.instaSell", "history.toParty", "warp.enabled", "espGeneral.floorVisibility.generic", "miria.warning.five", "party.startingItems",
+            "espGeneral.boxes", "esp.biomeColors.enabled", "esp.floorDrops.visibility.icebreaker", "esp.floorDrops.visibility.generic", "general.font.pixelAlignedHuds", "esp.nameplates.pity",
             "modes.unique.hideCritters", "modes.unique.hideDrops", "modes.fullClear.hideCritters",
-            "modes.fullClear.hideDrops", "modes.sparkling.hideCritters", "modes.sparkling.hideDrops",
+            "modes.fullClear.hideDrops", "modes.sparkling.hideCritters", "modes.sparkling.hideDrops", "skyblock.helpers.ubiksCubeTimer.enabled",
             // Hunting Helper: opt-in hunting features (CritterMod defaults)
             "tracking.missingExtras.uniquesOnly", "hunting.marks.hideonwall", "hunting.marks.recatch", "hunting.marks.troodon")
         val modes = setOf("modes.unique.enabled", "modes.fullClear.enabled", "modes.sparkling.enabled")
         assertAll(switches.filterKeys { it !in modes && !it.startsWith("banner.") }.map { (name,value) ->
             org.junit.jupiter.api.function.Executable {
                 val expected = if (name.startsWith("alwaysOnCritters.")) name == "alwaysOnCritters.hideyho"
+                    else if (name.contains(".text.") && name.endsWith(".enabled")) false
                     else if (name.startsWith("alwaysOnFloorDrops.")) name.substringAfter('.') in setOf("lime", "purple", "orange")
                     else if (name.startsWith("safari.visibility.chatToggles."))
                         net.johnceo.sparklingmutuals.config.SafariChatCategory.valueOf(name.substringAfterLast('.').uppercase()).defaultHidden
@@ -79,6 +81,7 @@ class SafariFeatureIntegrationTest {
         ConfigManager.shinyDetection = false
         ConfigManager.runCoinsInstaSell = true
         ConfigManager.achievementsToParty = true
+        SafariSettings().apply { skyblock.helpers.ubiksCubeTimer.enabled = true }.apply()
         AppearanceConfig.panels.values.forEach { it.borderEnabled = false }
         ConfigManager.save(); ConfigManager.init(dir)
         assertFalse(ConfigManager.warpAlertsEnabled)
@@ -86,6 +89,7 @@ class SafariFeatureIntegrationTest {
         assertFalse(ConfigManager.shinyDetection)
         assertTrue(ConfigManager.runCoinsInstaSell)
         assertTrue(ConfigManager.achievementsToParty)
+        assertTrue(ConfigManager.ubiksCubeTimer)
         assertTrue(AppearanceConfig.panels.values.none { it.borderEnabled })
     }
 
@@ -95,13 +99,21 @@ class SafariFeatureIntegrationTest {
         assertFalse(ConfigManager.shinyDetection)
         assertFalse(ConfigManager.warpAlertsEnabled)
         assertTrue(ConfigManager.hideCaptureChat)
-        assertTrue(AppearanceConfig.panels.values.all { it.borderEnabled })
+        assertTrue(AppearanceConfig.panels.filterKeys { it != "splits" && it != "ubiks_cube" }.values.all { it.borderEnabled })
+        assertTrue(ConfigManager.splitsHud)
+        assertFalse(ConfigManager.ubiksCubeTimer)
+        assertFalse(AppearanceConfig.panels.getValue("ubiks_cube").borderEnabled)
+        val splits = AppearanceConfig.panels.getValue("splits")
+        assertFalse(splits.borderEnabled)
+        assertEquals(20, splits.transparency)
+        assertEquals(0, splits.backgroundArgb and 0xFFFFFF)
         assertEquals(42, ConfigManager.warpDelaySeconds)
         assertEquals(2, ConfigManager.showWhere)
         assertFalse(ConfigManager.runCoinsInstaSell)
         assertFalse(ConfigManager.achievementsToParty)
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `fixed counters explicitly distinguish caught totals from currently checked population`() {
         for ((name, total) in mapOf("Scrappy" to 3, "Gemzie" to 3, "Troodon" to 3, "Gazer" to 4)) {
             val run = SafariRun(0)
@@ -134,8 +146,7 @@ class SafariFeatureIntegrationTest {
 
     @Test fun `Sparkling incense is controlled by Doomspiral discovery and floor pickup cutoff`() {
         val state = FloorDropState()
-        state.startingGrant(FloorDropType.INCENSE)
-        state.inventory(listOf("Soothing Incense" to 2))
+        state.inventory(listOf("Soothing Incense" to 2), initial = false)
         assertTrue(state.needed(FloorDropType.INCENSE, SafariMode.SPARKLING, party("Doomspiral")))
         assertFalse(state.needed(FloorDropType.INCENSE, SafariMode.SPARKLING, party("Gimmiegold")))
         assertTrue(state.needed(FloorDropType.COIN, SafariMode.SPARKLING, party("Gimmiegold")))
@@ -174,6 +185,7 @@ class SafariFeatureIntegrationTest {
         assertTrue(state.needed(FloorDropType.INCENSE, SafariMode.SPARKLING, party("Doomspiral")))
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `remaining Haunted drops block Gimmiegold checks despite the minimum captured population`() {
         val run = SafariRun(0)
         (1..3).forEach { run.gimmiegoldCheck.floor(it, true) }

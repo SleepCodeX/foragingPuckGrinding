@@ -131,7 +131,7 @@ final class PuffCruxTracker {
             int seconds = timers.remaining(entity.getUUID(), now);
             WorldRenderCompat.INSTANCE.label(context, seconds == 0 ? "Puff · due" : "Puff ~" + seconds + "s",
                     seconds <= PuffTimers.WARNING_SECONDS ? 0xFFFFB46B : MenuTheme.TEXT,
-                    position.x, position.y + offset, position.z, .024F);
+                    position.x, position.y + offset, position.z, .024F, 0x40000000, false);
         }
     }
 

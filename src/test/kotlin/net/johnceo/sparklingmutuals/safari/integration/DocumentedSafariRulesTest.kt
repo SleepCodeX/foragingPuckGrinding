@@ -1,5 +1,6 @@
 package net.johnceo.sparklingmutuals.safari.integration
 
+import net.johnceo.sparklingmutuals.config.WithOptionalSparklingChecks
 import net.johnceo.sparklingmutuals.safari.resources.renderBird
 import net.johnceo.sparklingmutuals.safari.resources.scanRenderedBirds
 
@@ -70,6 +71,7 @@ class DocumentedSafariRulesTest {
         assertTrue(s.needed(FloorDropType.ORANGE, SafariMode.FULL_CLEAR, party()))
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `haunted retains needed coins but caps owned discovery coins and incense separately`() {
         val s = FloorDropState()
         s.inventory(listOf("Soothing Incense" to 1))
@@ -77,7 +79,7 @@ class DocumentedSafariRulesTest {
         s.record("FLOOR DROP! You found Shining Coin x1 on the ground!", SafariBiome.HAUNTED)
         s.inventory(emptyList())
         for (mode in SafariMode.entries) {
-            assertEquals(mode != SafariMode.SPARKLING, s.needed(FloorDropType.INCENSE, mode, party("Gimmiegold")))
+            assertFalse(s.needed(FloorDropType.INCENSE, mode, party("Gimmiegold")), "One starting incense plus three pickups reaches the cutoff in every mode")
             assertFalse(s.needed(FloorDropType.INCENSE, mode, party()))
             assertEquals(mode != SafariMode.SPARKLING, s.needed(FloorDropType.COIN, mode, party()))
             assertTrue(s.needed(FloorDropType.COIN, mode, party("Gimmiegold")))
@@ -139,7 +141,7 @@ class DocumentedSafariRulesTest {
         caught(run, "Gemzie", 3)
         run.visitBiome(SafariBiome.CAVERN)
         run.updateCaptureEvidence(SafariBiome.CAVERN, emptySet(), false, playerX = 0.0, playerZ = 0.0)
-        assertFalse(run.captureComplete("Gemzie"))
+        assertTrue(run.captureComplete("Gemzie"))
         run.updateCaptureEvidence(SafariBiome.CAVERN, emptySet(), false, playerX = -141.0, playerZ = 51.0)
         assertTrue(run.captureComplete("Gemzie"))
         run.sparklingChecks.scan(SafariBiome.CAVERN, -141.0, 51.0, emptyList())

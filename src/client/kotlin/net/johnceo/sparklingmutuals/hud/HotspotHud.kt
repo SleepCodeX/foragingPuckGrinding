@@ -2,6 +2,8 @@ package net.johnceo.sparklingmutuals.hud
 import net.johnceo.sparklingmutuals.compat.*
 import net.johnceo.sparklingmutuals.config.ConfigManager
 import net.johnceo.sparklingmutuals.contest.ContestGui
+import net.johnceo.sparklingmutuals.history.RunHistory
+import net.johnceo.sparklingmutuals.party.PartyManager
 import net.johnceo.sparklingmutuals.safari.*
 import net.johnceo.sparklingmutuals.safari.ui.SafariPanels
 import net.johnceo.sparklingmutuals.sync.SafariPartySync
@@ -23,11 +25,14 @@ object HotspotHud {
             preview -> listOf(entries.first().copy(name=client.player?.name?.string ?: "You"))
             else -> entries.filter { it.name.equals(client.player?.name?.string,true) }
         }
-        return HotspotGridPanel(players,net.johnceo.sparklingmutuals.alerts.WarpListRanks.colors(client),width)
+        val runCount = if (preview) 3 else RunHistory.hotspotRunsFor(
+            client.player?.uuid?.toString()?.let(PartyManager::withLocal), SafariTracking.ledger.current
+        )
+        return HotspotGridPanel(players,net.johnceo.sparklingmutuals.alerts.WarpListRanks.colors(client),width,runCount)
     }
     fun render(g: GuiGraphicsExtractor) {
         val client=Minecraft.getInstance()
-        if(!ConfigManager.hotspotAnnouncer || !SafariIsland.onIsland || client.player==null || client.options.smHideGui || client.smScreen is ContestGui) return
+        if(!ConfigManager.hotspotHudEnabled || !ConfigManager.hotspotAnnouncer || !SafariIsland.onIsland || client.player==null || client.options.smHideGui || client.smScreen is ContestGui) return
         panel().draw(g,SafariHud.HOTSPOT)
     }
 }

@@ -1,5 +1,8 @@
 package net.johnceo.sparklingmutuals.commands
 
+import net.johnceo.sparklingmutuals.config.BiomeObjectiveConfig
+import net.johnceo.sparklingmutuals.history.SparklingEntry
+import net.johnceo.sparklingmutuals.safari.SafariMode
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -10,13 +13,16 @@ class PartyCommandTest {
         assertEquals("!tickets JohnCEO", PartyCommand.fromChat("Party > Farmer: !TICKET JohnCEO")?.command?.text)
         assertEquals("!commands", PartyCommand.fromChat("Party > [VIP] Farmer: !commands")?.command?.text)
         for (line in listOf("Guild > Farmer: !mutuals", "Party > Farmer: I typed !mutuals",
-            "Party > Farmer: !tickets Farmer extra", "Party > Farmer: !missing Farmer extra", "!commands")) {
+            "Party > Farmer: !tickets Farmer extra", "Party > Farmer: !missing Farmer extra", "!commands",
+            "Party > Farmer: !captures Farmer extra", "Guild > Farmer: !captures",
+            "Party > Farmer: !sparkling Other extra", "Party > Farmer: !rates extra", "Guild > Farmer: !rates")) {
             assertNull(PartyCommand.fromChat(line), line)
         }
     }
-    @Test fun `missing and ticket aliases without names target the requesting party member`() {
+    @Test fun `profile commands without names target the requesting party member`() {
         for ((text, kind) in listOf("!ticket" to PartyCommandKind.TICKETS, "!tickets" to PartyCommandKind.TICKETS,
-            "!missing" to PartyCommandKind.MISSING)) {
+            "!missing" to PartyCommandKind.MISSING, "!captures" to PartyCommandKind.CAPTURES,
+            "!sparkling" to PartyCommandKind.SPARKLING)) {
             val request = PartyCommand.fromChat("Party > [MVP++] Friend: $text")!!
             assertEquals("Friend", request.command.ign)
             assertEquals(kind, request.command.kind)
@@ -33,6 +39,84 @@ class PartyCommandTest {
         assertEquals(one.token, PartyCommand.fromChat("Party > Farmer: !TICKET JohnCEO")!!.token)
         assertNotEquals(one.token, PartyCommand.fromChat("Party > Other: !tickets JohnCEO")!!.token)
         assertNotEquals(one.token, PartyCommand.fromChat("Party > Farmer: !tickets Other")!!.token)
+    }
+
+    @Test fun `aliases keep the same command and request token`() {
+        val aliases = listOf(
+            "!sparklings Other" to "!sparkling Other", "!capture" to "!captures", "!dyes" to "!dye",
+            "!gemzies" to "!gemzie", "!doomspirals" to "!doom", "!profits week" to "!profit week",
+            "!rate" to "!rates", "!command" to "!commands", "!pbs doomspiral Other duo" to "!pb doom Other duo",
+            "!pbs wumpa duo" to "!pb wumpa duo", "!since emerald dyes" to "!since dye", "!since uniques" to "!since unique"
+        )
+        for ((alias, canonical) in aliases) {
+            val base = PartyCommand.fromChat("Party > Farmer: $canonical")!!
+            val actual = PartyCommand.fromChat("Party > Farmer: $alias")!!
+            assertEquals(base.command, actual.command, alias)
+            assertEquals(base.token, actual.token, alias)
+        }
+        assertEquals(true, HotspotToggle.requested("!hotspots ON"))
+    }
+
+    @Test fun `sparkling species lookups use personal history and let every responder publish`() {
+        val request = PartyCommand.fromChat("Party > Friend: !sparklings Mantis   Shrimp")!!
+        val reply = request.command.forResponder("ModUser")
+        assertEquals(PartyCommandKind.SPARKLING_CRITTER, reply.kind)
+        assertEquals("Mantis Shrimp", reply.sparklingCritter)
+        assertEquals("ModUser", reply.ign)
+        assertEquals(request.token, PartyCommand.fromChat("Party > Friend: !sparkling shrimp")!!.token)
+        assertFalse(reply.requiresApiKey)
+        assertTrue(reply.requiresHistoryAccount)
+        assertTrue(reply.personalResult)
+        assertTrue(CommandHelp.partyReply().contains("!sparkling <critter>"))
+
+        val catches = listOf(SparklingEntry(1, "FormerIGN", "Mantis Shrimp", personal = true),
+            SparklingEntry(2, "moduser", "mantis shrimp"),
+            SparklingEntry(3, "Teammate", "Mantis Shrimp", personal = false),
+            SparklingEntry(4, "ModUser", "Wumpa", personal = true))
+        val body = SafariSparklingReply.critterCount("ModUser", "Mantis Shrimp", catches)
+        assertEquals("ModUser has caught 2 Mantis Shrimps", body)
+        assertEquals("ModUser has caught 1 Wumpa", SafariSparklingReply.critterCount("ModUser", "Wumpa", catches))
+        assertEquals("ModUser has caught 0 Macaws", SafariSparklingReply.critterCount("ModUser", "Macaw", catches))
+        assertTrue(reply.matchesResponse(body))
+        assertFalse(reply.matchesResponse("Teammate has caught 2 Mantis Shrimps"))
+
+        val history = PartyResponseHistory()
+        history.record("Teammate has caught 2 Mantis Shrimps", members[1])
+        assertFalse(history.alreadyAnswered(reply, body, 0, members))
+    }
+
+    @Test fun `an explicit player lookup can disambiguate an IGN matching a species name`() {
+        val critter = PartyCommand.fromChat("Party > Friend: !sparkling Wumpa")!!
+        val player = PartyCommand.fromChat("Party > Friend: !sparkling player Wumpa")!!
+        assertEquals(PartyCommandKind.SPARKLING, player.command.kind)
+        assertEquals("Wumpa", player.command.forResponder("ModUser").ign)
+        assertNotEquals(critter.token, player.token)
+        assertEquals(player.token, PartyCommand.fromChat("Party > Friend: !sparklings PLAYER Wumpa")!!.token)
+    }
+
+    @Test fun `mode switches accept spacing and keep sparkling lookup separate`() {
+        assertEquals(SafariMode.UNIQUE, PartyCommand.requestedMode("!unique"))
+        for (command in listOf("!fc", "!fullclear", "!FULL   CLEAR"))
+            assertEquals(SafariMode.FULL_CLEAR, PartyCommand.requestedMode(command))
+        assertEquals(SafariMode.SPARKLING, PartyCommand.requestedMode("!sparkle"))
+        for (command in listOf("!sparkling", "!sparklings Other", "let's !unique", "!fc Other"))
+            assertNull(PartyCommand.requestedMode(command))
+    }
+
+    @Test fun `party sparkle check commands accept every optional critter and the doom shortcut`() {
+        for (species in BiomeObjectiveConfig.optionalSpecies) {
+            assertEquals(species to true, PartyCommand.requestedSparklingCheck("!sparkle $species on"))
+            assertEquals(species to false, PartyCommand.requestedSparklingCheck("!sparkle $species off"))
+        }
+        assertEquals("Doomspiral" to true, PartyCommand.requestedSparklingCheck(" !SPARKLE  DOOM  ON "))
+        assertEquals(PartyCommand.POST_CLEAR_CHECKS to true, PartyCommand.requestedSparklingCheck("!sparkle after clear on"))
+        assertEquals(PartyCommand.POST_CLEAR_CHECKS to false, PartyCommand.requestedSparklingCheck(" !SPARKLE  AFTER  CLEAR  OFF "))
+        assertNull(PartyCommand.requestedMode("!sparkle after clear on"))
+        assertTrue(CommandHelp.partyReply().contains("!sparkle after clear on/off"))
+        assertNull(PartyCommand.requestedMode("!sparkle doom on"))
+        for (invalid in listOf("!sparkle", "!sparkling Doom", "!sparkle doom", "!sparkle Foxtrot off",
+            "!sparkle doom toggle", "please !sparkle doom on", "!sparkle doom on now"))
+            assertNull(PartyCommand.requestedSparklingCheck(invalid), invalid)
     }
 
     private val members = listOf("00000000-0000-0000-0000-000000000001",
@@ -99,6 +183,21 @@ class PartyCommandTest {
         assertTrue(missing.matchesResponse("Missing Timesave Sparklings for johnceo: None"))
         val tickets = PartyCommand(PartyCommandKind.TICKETS, "JohnCEO")
         assertFalse(tickets.matchesResponse("JohnFounder: Basic (1), Economy (0), Premium (0), First-Class (0)"))
+    }
+
+    @Test
+    fun `encounter commands use personal replies and accept the documented aliases`() {
+        val commands = mapOf("doom" to "Doomspiral", "dooms" to "Doomspiral", "wumpa" to "Wumpa",
+            "wumpas" to "Wumpa", "gemzie" to "Gemzie")
+        for ((alias, species) in commands) {
+            val command = PartyCommand.fromChat("Party > Local: !$alias")!!.command.forResponder("Other")
+            assertTrue(command.personalResult)
+            assertFalse(command.requiresApiKey)
+            assertTrue(command.encounterResult()!!.endsWith(" ${species}s!"))
+            assertTrue(command.matchesResponse("Other has checked 6 ${species}s!"))
+            assertTrue(command.matchesResponse("Other has checked 6 $species's!"))
+            assertFalse(command.matchesResponse("Local has checked 6 ${species}s!"))
+        }
     }
 
     @Test

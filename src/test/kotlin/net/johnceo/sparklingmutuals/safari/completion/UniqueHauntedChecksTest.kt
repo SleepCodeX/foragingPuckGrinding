@@ -1,5 +1,6 @@
 package net.johnceo.sparklingmutuals.safari.completion
 
+import net.johnceo.sparklingmutuals.config.WithOptionalSparklingChecks
 import java.nio.file.Path
 import java.util.UUID
 import net.johnceo.sparklingmutuals.config.ConfigManager
@@ -25,23 +26,26 @@ class UniqueHauntedChecksTest {
     private fun footer(run: SafariRun, state: PartySparklingState, label: String) =
         SafariPanels.objectives(run, SafariBiome.HAUNTED, true, 0, party = state).rows.singleOrNull { it.label == label }
 
+    @WithOptionalSparklingChecks
     @Test fun `Haunted catches leave the checklist but needed discoveries keep progress and reports pending`() {
         val state = party("Gazer", "Gimmiegold")
         val run = SafariRun(0).apply { visitBiome(SafariBiome.HAUNTED) }
         SafariBiome.HAUNTED.critters.forEach { caught(run, it.name) }
         run.updateCaptureEvidence(SafariBiome.HAUNTED, emptySet(), false)
         assertTrue(SafariPanels.missingCritters(run, SafariBiome.HAUNTED, state).isEmpty())
-        assertFalse(complete(run, "Gazer", state))
+        assertTrue(complete(run, "Gazer", state))
+        assertFalse(run.sparklingComplete("Gazer", state, localOnly = true))
         assertFalse(complete(run, "Gimmiegold", state))
-        assertEquals(SafariBiome.HAUNTED.critters.size - 2, run.completed(SafariMode.UNIQUE, SafariBiome.HAUNTED.critters, state))
+        assertEquals(SafariBiome.HAUNTED.critters.size - 1, run.completed(SafariMode.UNIQUE, SafariBiome.HAUNTED.critters, state))
         assertNull(run.completion.announcement(run, SafariBiome.HAUNTED, SafariMode.UNIQUE, state))
         assertEquals("3", footer(run, state, "Gazers left")?.value)
         assertEquals("?", footer(run, state, "Coins left to use")?.value)
         run.partyFullClear("Party > Friend: hd")
-        assertFalse(complete(run, "Gazer", state), "local Haunted checking cannot be replaced by an hd")
+        assertFalse(run.sparklingComplete("Gazer", state, localOnly = true), "local Haunted checking cannot be replaced by an hd")
         assertFalse(complete(run, "Gimmiegold", state))
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `Gazer footer counts retained distinct checks and clears only after four checks`() {
         val state = party("Gazer")
         val run = SafariRun(0).apply { visitBiome(SafariBiome.HAUNTED) }
@@ -49,7 +53,8 @@ class UniqueHauntedChecksTest {
         val seen = List(3) { "Gazer" to UUID.randomUUID() }
         repeat(2) { run.sparklingChecks.scan(SafariBiome.HAUNTED, -4.0, -64.0, seen.take(2)) }
         assertEquals("1", footer(run, state, "Gazers left")?.value)
-        assertFalse(complete(run, "Gazer", state))
+        assertTrue(complete(run, "Gazer", state))
+        assertFalse(run.sparklingComplete("Gazer", state, localOnly = true))
         run.sparklingChecks.scan(SafariBiome.HAUNTED, -4.0, -64.0, seen)
         assertTrue(complete(run, "Gazer", state))
         assertNull(footer(run, state, "Gazers left"))
@@ -57,6 +62,7 @@ class UniqueHauntedChecksTest {
         assertTrue(complete(run, "Gazer", state), "unloading must retain qualified checks")
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `coin footer counts local floor and held coins separately from party population demand`() {
         val state = party("Gimmiegold")
         val run = SafariRun(0).apply { visitBiome(SafariBiome.HAUNTED); localPlayer("Me") }
@@ -110,6 +116,7 @@ class UniqueHauntedChecksTest {
         assertFalse(complete(SafariRun(1), "Gazer", party("Gazer")))
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `Haunted checking footers appear only for needed discoveries in Unique and Sparkling`() {
         val state = party("Gazer", "Gimmiegold")
         val run = SafariRun(0).apply { visitBiome(SafariBiome.HAUNTED) }
@@ -128,6 +135,7 @@ class UniqueHauntedChecksTest {
         }
     }
 
+    @WithOptionalSparklingChecks
     @Test fun `Unique Rockmite catch hides silverfish but retains mounds only for needed discoveries`() {
         for (state in listOf(party(), party("Rockmite"))) {
             val run = SafariRun(0)

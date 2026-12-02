@@ -2,6 +2,7 @@ package net.johnceo.sparklingmutuals.sync
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import net.johnceo.sparklingmutuals.safari.SafariBiome
 import java.net.URI
 import java.net.http.*
 import java.nio.ByteBuffer
@@ -18,12 +19,18 @@ internal fun queuedCompletionAge(serverAge: Long, queuedNanos: Long): Long {
 
 /** One asynchronous socket. Network callbacks enqueue bounded data; only tick mutates game state. */
 internal class PartySyncTransport(
-    private var authEndpoint: URI=URI.create("https://api-dev.serkosea.dev/v1/auth/uuid/session"),
-    private var syncEndpoint: URI=URI.create("wss://api-dev.serkosea.dev/v1/sync")
+    private var authEndpoint: URI=URI.create("https://sm-safari-sync-primary.ethan-desnousse.workers.dev/v1/auth/uuid/session"),
+    private var syncEndpoint: URI=URI.create("wss://sm-safari-sync-primary.ethan-desnousse.workers.dev/v1/sync")
 ) {
     private val primaryAuth=authEndpoint
     private val primarySync=syncEndpoint
     private val visit=PartySyncVisit()
+    private var rosterExpansion=false
+    private var visitEndedCapability=false
+    private var expanding=false
+    private var pendingExpansion: PendingExpansion?=null
+    var onExpandedRun: (String) -> Unit={}
+    var failureReason: String?=null; private set
     private var welcomed=false
     private val replay=ArrayDeque<Delivery>()
     var efficient=false; private set
@@ -46,6 +53,7 @@ internal class PartySyncTransport(
     private var visitNonce: String?=null
     @Synchronized fun useBackup(origin: URI,generation: String,nonce: String) {
         require(origin.scheme=="https" && origin.host!=null && generation.isNotBlank() && nonce.isNotBlank())
+        pendingExpansion=null
         close(false);token="";tokenOwner="";tokenUntil=0;retryAt=0;failures=0
         authEndpoint=origin.resolve("/v1/auth/uuid/session")
         syncEndpoint=URI("wss",null,origin.host,origin.port,"/v1/sync",null,null)
@@ -55,6 +63,7 @@ internal class PartySyncTransport(
     /** Independent extension channel; it cannot select main provider or authorize entry. */
     @Synchronized fun useCompletion(origin: URI, generation: String, nonce: String) {
         if(completionOnly && routingGeneration==generation && visitNonce==nonce && authEndpoint==origin.resolve("/v1/auth/uuid/session")) return
+        pendingExpansion=null
         close(false); token=""; tokenOwner=""; tokenUntil=0; retryAt=0; failures=0
         authEndpoint=origin.resolve("/v1/auth/uuid/session")
         syncEndpoint=URI("wss",null,origin.host,origin.port,"/v1/completion-sync",null,null)
@@ -62,10 +71,12 @@ internal class PartySyncTransport(
     }
     @Synchronized fun usePrimary() {
         if(!backup)return
+        pendingExpansion=null
         close(false);token="";tokenOwner="";tokenUntil=0;retryAt=0;failures=0
         authEndpoint=primaryAuth;syncEndpoint=primarySync;routingGeneration=null;visitNonce=null;backup=false
     }
     data class Context(val lobby: String,val self: String,val roster: List<String>)
+    private data class PendingExpansion(val context: Context,val visitId: String)
     private data class Delivery(val generation: Long,val text: String,val receivedAt: Long=System.nanoTime())
     private val logger=LoggerFactory.getLogger("sparkling-mutuals/party-sync")
     private val http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
@@ -77,6 +88,8 @@ internal class PartySyncTransport(
     private var context: Context?=null
     @Volatile var ready=false; private set
     var hotspotCapability=false; private set
+    var hotspotPreferencesCapability=false; private set
+    var cachedHotspotPreference: List<SafariBiome>?=null; private set
     var biomeCapability=false; private set
     var critterCapability=false; private set
     var runCapability=false; private set
@@ -84,7 +97,7 @@ internal class PartySyncTransport(
     val acceptedRunId get()=visit.runId.takeIf { runCapability && visit.reconciled }
     val activeVisitId get()=visit.visitId
     val completionIdle get()=ready && (efficient || queued==0)
-    fun newVisit() { visit.newVisit() }
+    @Synchronized fun newVisit() { pendingExpansion=null; visit.newVisit() }
     @Volatile var roomSparklings=false; private set
     private var mapping=emptyMap<String,String>()
     private var failures=0
@@ -112,7 +125,7 @@ internal class PartySyncTransport(
     }
 
     fun developerSnapshot() = mapOf(
-        "status" to developerStatus(), "generation" to generation, "failures" to failures,
+        "status" to developerStatus(), "failureReason" to failureReason, "generation" to generation, "failures" to failures,
         "retryAtMillis" to retryAt, "incomingQueue" to incoming.size, "outgoingQueue" to queued,
         "hotspotCapability" to hotspotCapability, "biomeCapability" to biomeCapability,
         "critterCapability" to critterCapability, "roomSparklings" to roomSparklings,
@@ -120,12 +133,34 @@ internal class PartySyncTransport(
         "replayComplete" to visit.replayComplete,
         "mappedPlayers" to mapping.toMap(), "lastInboundAtMillis" to lastInboundAt
     )
-    fun tick(next: Context,now: Long) {
+    private fun expansionPending(next: Context) = pendingExpansion?.let {
+        it.context == next && it.visitId == visit.visitId
+    } == true
+
+    @Synchronized fun tick(next: Context,now: Long,confirmed: Context?=next) {
+        // The objective room can retain its old roster after a confirmed party change.
+        if(!expansionPending(next) || confirmed!=null && confirmed!=next) pendingExpansion=null
         if(!next.lobby.matches(Regex("[A-Za-z0-9_-]{1,64}")) || PartySyncProtocol.compact(next.self)==null ||
             next.roster.size !in 1..4 || next.roster.toSet().size!=next.roster.size || next.self !in next.roster ||
             next.roster.any { PartySyncProtocol.compact(it)==null }) { close(false);return }
         if(updateRequired) return
-        if(context!=next) { close(false); context=next; retryAt=0; failures=0 }
+        if(context!=next) {
+            val old=context
+            val growing=old!=null && old.lobby==next.lobby && old.self==next.self &&
+                next.roster.size>old.roster.size && next.roster.containsAll(old.roster)
+            if(growing && confirmed==next && rosterExpansion && efficient && ready && !expanding) {
+                // Socket retries must still be able to join the expanded room that a guest reached first.
+                pendingExpansion=PendingExpansion(next,visit.visitId)
+                if(renewalStarted!=null) {
+                    drainIncoming()
+                    renewalStarted?.let { started ->
+                        if(now-started>=20_000) fail(generation)
+                        return
+                    }
+                }
+                if(!expand(next,now)) { close(false);context=next;retryAt=0 }
+            } else { close(false); context=next; retryAt=0; failures=0 }
+        }
         drainIncoming()
         val current=socket
         if(current!=null) {
@@ -145,6 +180,19 @@ internal class PartySyncTransport(
         }
         if(connecting || now<retryAt) return
         connect(next)
+    }
+    private fun expand(next: Context,now: Long): Boolean {
+        if(!flushBatch()) return false
+        val request=JsonObject().apply {
+            addProperty("type","expand");addProperty("connectionId",visit.connectionId)
+            addProperty("visitId",visit.visitId);addProperty("runId",visit.runId)
+            add("roster",com.google.gson.JsonArray().apply {next.roster.forEach(::add)})
+        }
+        if(!sendText(request.toString()))return false
+        context=next; ready=false; welcomed=false; expanding=true
+        mapping=emptyMap();replay.clear();completionRevision=null;completionPayload=null
+        replayDeadline=now+12_000
+        return true
     }
     data class RoomStatus(val generation: Long, val context: Context?, val ready: Boolean,
         val atomic: Boolean, val drained: Boolean)
@@ -174,6 +222,7 @@ internal class PartySyncTransport(
     }
     @Synchronized private fun dispatch(attempt: Long, root: JsonObject, next: Context) {
         if (attempt != generation) return
+            if(expanding && PartySyncProtocol.text(root.get("type"))!="welcome") return
             when(PartySyncProtocol.text(root.get("type"))) {
                 "welcome" -> {
                     if(welcomed) { fail(attempt); return }
@@ -186,10 +235,16 @@ internal class PartySyncTransport(
                     if (runCapability && !visit.welcome(PartySyncProtocol.text(root.get("connectionId")) ?: "")) {
                         fail(attempt); return
                     }
+                    if((expanding || expansionPending(next)) && !runCapability) {fail(attempt);return}
+                    expanding=false
+                    rosterExpansion="roster-expand-v1" in features
+                    visitEndedCapability="visit-ended-v1" in features
                     efficient=runCapability && "efficient-transport-v1" in features
                     renewAt=openedAt+485_000
                     mapping=map; welcomed=true; ready=!runCapability; failures=0
                     hotspotCapability="hotspots-v1" in features; biomeCapability="biome-reports-v1" in features
+                    hotspotPreferencesCapability=hotspotCapability && PartySyncProtocol.HOTSPOT_PREFERENCES in features
+                    cachedHotspotPreference=if(hotspotPreferencesCapability) PartySyncProtocol.hotspotPreference(root.get("hotspotPreference")) else null
                     critterCapability="critter-completion-v1" in features
                     roomSparklings="room-sparklings-v1" in features
                     logger.info("Party sync room ready: members={} hotspots={} biomeReports={}",map.size,hotspotCapability,biomeCapability)
@@ -198,7 +253,10 @@ internal class PartySyncTransport(
                     if (ready) onReady()
                 }
                 "reconcile" -> if (runCapability && welcomed) {
-                    if (visit.reconcile(root)) {
+                    val was=visit.runId
+                    val handoff=expansionPending(next)
+                    if (visit.reconcile(root,handoff)) {
+                        if(handoff && visit.reconciled && was!=visit.runId) visit.runId?.let(onExpandedRun)
                         ready=false
                         batch.clear()
                         completionRevision=null
@@ -220,6 +278,7 @@ internal class PartySyncTransport(
                     }
                     replayDeadline=null
                     visit.finishReplay()
+                    if(expansionPending(next)) pendingExpansion=null
                     ready=true
                     onReady()
                 }
@@ -276,7 +335,7 @@ internal class PartySyncTransport(
             val request=HttpRequest.newBuilder(authEndpoint)
                 .timeout(Duration.ofSeconds(10)).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build()
             http.sendAsync(request,HttpResponse.BodyHandlers.ofString()).thenApply { response ->
-                if(response.statusCode()!=200) throw Admission(response.statusCode(),retryDelay(response.headers()))
+                if(response.statusCode()!=200) throw Admission(response.statusCode(),retryDelay(response.headers()),reason(response.statusCode(),response.headers()))
                 if(response.body().length>8192) error("Invalid authentication response")
                 val value=JsonParser.parseString(response.body()).asJsonObject
                 val bearer=PartySyncProtocol.text(value.get("token"),4096)?.takeIf { it.isNotBlank() && '\r' !in it && '\n' !in it } ?: error("Invalid authentication response")
@@ -298,7 +357,15 @@ internal class PartySyncTransport(
             }
         }
     }
-    private class Admission(val status: Int,val delay: Long): RuntimeException()
+    private class Admission(val status: Int,val delay: Long,val reason: String?=null): RuntimeException()
+    private fun reason(status: Int,headers: HttpHeaders): String? {
+        val value=when(status) {
+            429 -> headers.firstValue("x-safari-limit-reason").orElse("")
+            503 -> headers.firstValue("x-safari-error-reason").orElse("")
+            else -> ""
+        }
+        return value.takeIf {it in setOf("burst-sync","sync-reconnect","sync-concurrent","sync-global","sync-room-full","coordination-unavailable")}
+    }
     private fun retryDelay(headers: HttpHeaders): Long {
         val value=headers.firstValue("Retry-After").orElse("")
         return value.toLongOrNull()?.coerceIn(0,3600)?.times(1000) ?: runCatching {
@@ -313,6 +380,7 @@ internal class PartySyncTransport(
         val status=response?.statusCode() ?: (cause as? Admission)?.status
         if(status==426 && response?.headers()?.firstValue("x-safari-sync-update-required")?.orElse("")?.equals("true",true)==true)
             updateRequired=true
+        failureReason=if(response!=null)reason(response.statusCode(),response.headers()) else (cause as? Admission)?.reason
         if(status==401) { token=""; tokenUntil=0 }
         val delay=maxOf((2000L shl minOf(failures++,4)).coerceAtMost(30_000),
             response?.let { retryDelay(it.headers()) } ?: (cause as? Admission)?.delay ?: 0)
@@ -346,6 +414,7 @@ internal class PartySyncTransport(
 
     private fun clearEfficient() {
         efficient=false; renewalStarted=null; helloRetryAt=0
+        rosterExpansion=false;visitEndedCapability=false;expanding=false
         batch.clear(); completionRevision=null; completionPayload=null; replayDeadline=null; resyncRequested=false
     }
     private fun batchText(frames: List<String>) = frames.joinToString(",", "{\"type\":\"batch\",\"frames\":[", "]}")
@@ -384,13 +453,20 @@ internal class PartySyncTransport(
         return next
     }
     /** Explicit exit is serialized after queued updates and before close. Reconnect never sends leave. */
-    @Synchronized fun close(explicit: Boolean,leaveSequence: Long=0) {
+    @Synchronized fun close(explicit: Boolean,leaveSequence: Long=0,confirmedVisitEnd: Boolean=false) {
+        if(explicit) pendingExpansion=null
+        if(explicit && ready) flushBatch()
         val old=socket
         val pending=tail
+        val leavePayload=JsonObject().apply {
+            addProperty("version",1);addProperty("action","leave")
+            if(visitEndedCapability && confirmedVisitEnd)addProperty("visitEnded",true)
+        }.toString()
         val leave=if(explicit && ready && hotspotCapability && leaveSequence>0)
             PartySyncProtocol.envelope(leaveSequence,"H",if(runCapability)
-                visit.operation("{\"version\":1,\"action\":\"leave\"}") else "{\"version\":1,\"action\":\"leave\"}") else null
+                visit.operation(leavePayload) else leavePayload) else null
         generation++; ready=false; welcomed=false; connecting=false; hotspotCapability=false; biomeCapability=false; critterCapability=false; runCapability=false; roomSparklings=false; socket=null
+        hotspotPreferencesCapability=false; cachedHotspotPreference=null
         visit.disconnected(); replay.clear(); clearEfficient()
         incoming.clear(); mapping=emptyMap(); sent.clear(); context=null
         if(old!=null) pending.handle { _,_ -> null }.thenCompose {

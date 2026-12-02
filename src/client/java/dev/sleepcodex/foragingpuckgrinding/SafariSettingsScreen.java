@@ -8,12 +8,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import net.johnceo.sparklingmutuals.config.ConfigEditorBoolean;
 import net.johnceo.sparklingmutuals.config.ConfigEditorButton;
 import net.johnceo.sparklingmutuals.config.ConfigEditorColour;
 import net.johnceo.sparklingmutuals.config.ConfigEditorDropdown;
 import net.johnceo.sparklingmutuals.config.ConfigEditorSlider;
 import net.johnceo.sparklingmutuals.config.SafariSettings;
 import net.johnceo.sparklingmutuals.config.SettingsCatalog;
+import net.johnceo.sparklingmutuals.config.SettingsScreens;
 import net.johnceo.sparklingmutuals.config.SettingsColor;
 import net.johnceo.sparklingmutuals.config.SettingsTarget;
 import net.minecraft.client.Minecraft;
@@ -30,7 +32,7 @@ import net.minecraft.network.chat.Component;
  * metadata (SafariSettings + SettingsCatalog), so settings added by future upstream releases appear here without
  * changes; pages this screen does not know yet are listed under "More".
  */
-final class SafariSettingsScreen extends Screen {
+final class SafariSettingsScreen extends Screen implements SettingsScreens.Host {
     private static final int TITLE_STEP = 14, DESCRIPTION_STEP = 12;
     /** Areas shown in the side navigation, by SM page (category) name, with the tab label for each page. */
     private static final Map<String, Map<String, String>> AREAS = new LinkedHashMap<>();
@@ -42,7 +44,7 @@ final class SafariSettingsScreen extends Screen {
         AREAS.put("ESP", tabs("ESP General", "General", "ESP", "Colors", "Mode-wide Critter Toggles", "Mode-wide",
                 "Profitable Critter Toggles", "Profitable", "Always On Toggle", "Always on", "Floor Drop Always On Toggle", "Floor drops"));
         AREAS.put("History", tabs("History", "History"));
-        AREAS.put("Advanced", tabs("API key", "API", "SkyBlock", "SkyBlock"));
+        AREAS.put("Advanced", tabs("API key", "API", "SkyBlock", "SkyBlock", "Reset", "Reset"));
     }
     private static Map<String, String> tabs(String... pairs) {
         Map<String, String> map = new LinkedHashMap<>();
@@ -94,6 +96,18 @@ final class SafariSettingsScreen extends Screen {
         expanded.addAll(catalog.defaultExpanded());
         buildAreas();
         page = areaPages.get(area).getFirst();
+    }
+
+    /** SM sub-editors (hotspot preferences, custom celebration, Reset) come back to a fresh copy on this page. */
+    @Override public Screen freshForReturn() {
+        SafariSettingsScreen next = new SafariSettingsScreen(parent, null);
+        if (next.areaPages.containsKey(area) && page < next.catalog.getPages().size()) {
+            next.area = area;
+            next.page = page;
+        }
+        next.expanded.clear();
+        next.expanded.addAll(expanded);
+        return next;
     }
 
     String area() { return area; }
@@ -265,7 +279,7 @@ final class SafariSettingsScreen extends Screen {
             Object value = row.read();
             Field f = row.getField();
             int control;
-            if (row.getGroup()) control = row.getPrimaryToggle() != null ? 40 : 0;
+            if (row.getGroup()) control = primaryToggle(row) != null ? 40 : 0;
             else if (value instanceof Boolean && f.getAnnotation(ConfigEditorButton.class) == null) control = 40;
             else if (f.isAnnotationPresent(ConfigEditorSlider.class) || f.isAnnotationPresent(ConfigEditorColour.class)) control = 120;
             else control = (int) Math.min(220, Math.max(92, MenuFont.width(valueLabel(row)) * .78 + 30));
@@ -404,7 +418,7 @@ final class SafariSettingsScreen extends Screen {
         if (!card.description().isEmpty()) ty += 3;
         for (String line : card.description()) { MenuFont.text(g, line, textX, ty, .8, MenuTheme.MUTED); ty += DESCRIPTION_STEP; }
         if (row.getGroup()) {
-            var toggle = row.getPrimaryToggle();
+            var toggle = primaryToggle(row);
             if (toggle != null && !expanded.contains(row.getPath())) control(g, c, toggle, new Rect(x + cw - 12 - 40, y + (ch - 18) / 2, 40, 18), mx, my);
             return;
         }
@@ -412,6 +426,13 @@ final class SafariSettingsScreen extends Screen {
         Rect control = card.stacked() ? new Rect(x + 11, y + ch - 30, cw - 22, 20)
                 : new Rect(x + cw - 12 - card.controlWidth(), y + (ch - 20) / 2, card.controlWidth(), 20);
         control(g, c, row, control, mx, my);
+    }
+
+    /** The accordion's own "enabled" switch, shown on its collapsed header (SM removed Row.primaryToggle in 4.4.0). */
+    private static SettingsCatalog.Row primaryToggle(SettingsCatalog.Row row) {
+        for (var child : row.getChildren())
+            if (child.getField().getName().equals("enabled") && child.getField().isAnnotationPresent(ConfigEditorBoolean.class)) return child;
+        return null;
     }
 
     private static void drawChevron(MenuCanvas c, int x, int y, boolean open) {

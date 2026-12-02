@@ -4,6 +4,8 @@ import java.nio.file.Path
 import net.johnceo.sparklingmutuals.config.ConfigManager
 import net.johnceo.sparklingmutuals.config.SafariEspConfig
 import net.johnceo.sparklingmutuals.config.SafariSettings
+import net.johnceo.sparklingmutuals.config.SettingsCatalog
+import net.johnceo.sparklingmutuals.config.SettingsTarget
 import net.johnceo.sparklingmutuals.safari.completion.SafariFullClear
 import net.johnceo.sparklingmutuals.safari.esp.SafariEspRules
 import net.johnceo.sparklingmutuals.safari.resources.FloorDropState
@@ -103,9 +105,10 @@ class SafariSparklingModeTest : net.johnceo.sparklingmutuals.safari.esp.Profitab
         assertFalse(ConfigManager.sparklingProfitableShardEsp)
         assertTrue(ConfigManager.profitableShardEsp)
         assertTrue(SafariEspConfig.mobs.values.all { it.enabled })
-        settings.esp.forest = false
+        SettingsCatalog(settings).locate(SettingsTarget("ESP General", listOf("biomes", "forest")))
+            ?.second?.last()?.write(false)
         settings.apply()
-        assertFalse(SafariEspConfig.groups.getValue("forest").onlyInBiome)
+        assertEquals(SafariSettings.standardEdition, SafariEspConfig.groups.getValue("forest").onlyInBiome)
         net.johnceo.sparklingmutuals.safari.completion.SafariFullClear.select(net.johnceo.sparklingmutuals.safari.SafariMode.FULL_CLEAR)
         settings.apply(); settings.apply()
         assertTrue(ConfigManager.fullClearMode)
@@ -118,7 +121,7 @@ class SafariSparklingModeTest : net.johnceo.sparklingmutuals.safari.esp.Profitab
     @Test fun `sparkling command help and config categories are discoverable`() {
         val names = SafariSettings::class.java.fields.mapNotNull { it.getAnnotation(net.johnceo.sparklingmutuals.config.Category::class.java)?.name }
         assertTrue("Modes" in names)
-        assertTrue(net.johnceo.sparklingmutuals.commands.CommandHelp.localLines().any { it.startsWith("§6/sparkle ") })
+        assertTrue(net.johnceo.sparklingmutuals.commands.CommandHelp.localLines().any { "/sparkle " in it.substringBefore("§7—") })
         assertFalse(net.johnceo.sparklingmutuals.commands.CommandHelp.partyReply().contains("/sparkle"))
     }
     @Test fun `loading conflicting legacy flags prefers sparkling mode without losing full clear records`() {

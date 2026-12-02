@@ -1,0 +1,213 @@
+{
+  "5.1.0": [
+    {"audience":"shared", "title":"Safari Party Finder", "details":"Open /sm partyfinder or Party → Interactions to browse or list a Safari party. Choose a mode and Hotspot setting. Confirmed joins apply the listing’s mode and can show new teammates’ Safari cards."},
+    {"audience":"shared", "title":"Miria reward tracking", "details":"Check Miria’s reward summary to start tracking. Observed contests with at least 50 points count after they end. Move and resize the warning in /sm gui. At 28 unclaimed rewards, the mod alerts the party and the leader’s entry guard holds the next run."},
+    {"audience":"standard", "title":"Safari entry guards", "details":"Standard now includes the readiness, kick, downtime, contest-ticket, and full-reward entry guards."},
+    {"audience":"updater", "title":"Choose your update channel", "details":"Full defaults to Normal Release. Choose Beta Release on the update page to also receive beta builds. The channel is saved separately from Auto Update."}
+  ],
+  "5.0.5-beta.1": [
+    {"audience":"shared", "title":"Safari Party Finder preview", "details":"Browse and create Safari parties with /sm partyfinder or Party → Interactions. Choose Hotspot and a Safari mode. Finder is enabled on our primary backend; this experimental beta still needs real two-account gameplay testing."},
+    {"audience":"shared", "title":"Joining-player Safari cards", "details":"Finder parties can show each newly confirmed member's /sparkling card in local chat. Show joining player's Safari card defaults on under Party → Interactions."},
+    {"audience":"shared", "title":"New shared-sync primary preview", "details":"This beta uses our newly hosted party-sync primary. Other party members must use a client on the same service; older SafariUtils/SM clients remain on the former host until updated."},
+    {"audience":"updater", "title":"Choose your update channel", "details":"Full's update page now offers Normal Release (default) or Beta Release. Beta includes published previews and newer normal releases. Your channel is saved independently of Auto Update; changing it clears a queued update without downgrading a newer installed build."}
+  ],
+  "5.0.4": [
+    {"audience":"shared", "title":"Unclaimed ticket reward reminders", "details":"Open Miria's reward summary to check unclaimed awards. Get a warning at 26/28 and a persistent full reminder at 28/28. Return to the summary after claiming to refresh the count; a new connection or profile needs a fresh observation."},
+    {"audience":"shared", "title":"Ticket lookup and Honeybug nests", "details":"Use /ticket [IGN] to check Safari Ticket balances in local chat. Honeybug Always On now includes remaining nests after biome completion; Standard keeps its visibility rules."}
+  ],
+  "5.0.3": [
+    {"audience":"shared", "title":"Recover missing Safari history", "details":"Choose Import logs in History to recover missing runs, Sparkling catches, and encounter checks from Main Hypixel addresses like eu.hypixel.net and stuck.hypixel.net. This also updates your !doom, !wumpa, and !gemzie totals."}
+  ],
+  "5.0.2": [
+    {"audience":"shared", "title":"Unique biome completion", "details":"Biome reports and banners use required captures and the party-needed checks you enable in Safari → Modes → Sparkling Checks Options. Use !sparkle <critter> on/off to change an optional check for the party or !sparkle after clear on/off to show remaining checks after a clear."},
+    {"audience":"shared", "title":"Party mode commands and dye streaks", "details":"Use !unique, !fc, or !sparkle to switch Safari modes for the party. Use !since dye to see each responding player's saved runs since their last Emerald Dye. See !commands for the grouped command list."},
+    {"audience":"shared", "title":"Share Config", "details":"Copy a code for your settings and HUD layout, then paste it into Share Config in another instance. The import backs up previous settings and leaves account details and Safari records intact."},
+    {"audience":"shared", "title":"Custom Sparkling celebrations", "details":"Build a catch celebration from individual effects, music, and text. Preview a draft, save named presets, or share your recipe. All existing styles and catch triggers are still available."},
+    {"audience":"shared", "title":"Party Ready banner", "details":"See when your party is ready in Torrhus Canyon. The banner checks your contest ticket and party chat confirmations from each teammate. Customize it under Safari → Banner → Contest alerts."},
+    {"audience":"shared", "title":"Doomspiral Gambling", "details":"Nearby players can join the lottery animation when the ritual starts stirring. Everyone's animation ends at the same point in the ritual, and the Sparkling Found sound waits for the reveal to finish."},
+    {"audience":"shared", "title":"Hotspot HUD and preferences", "details":"See teammate hotspots reported through SafariUtils. Click Preferences in local chat after turning on Hotspot assigning, or use /hotspot preferences."},
+    {"audience":"shared", "title":"Safari capture tools", "details":"Turn on Recatch waypoint to mark confirmed capsule attempts and recent escapes. Left-click to leave a Gazer bed in Haunted. Find both under Safari → Helpers → Capture tools."},
+    {"audience":"standard", "title":"Visible highlights and remaining checks", "details":"Rockmite mound glow outlines visible mounds, and Recatch waypoint follows line of sight. After a Unique clear, you can show the remaining party-needed Sparkling checks in Biome Objectives."},
+    {"audience":"full", "title":"Per-critter ESP controls", "details":"Choose glow and boxes for each critter under ESP → General. Linked drops and structures follow those controls. Rockmite mound glow can outline the mound model."},
+    {"audience":"full", "title":"Sparkling checks after a Unique clear", "details":"After a Unique clear, bring back party-needed objectives and highlights for unchecked nests, mounds, and walls. The Missing panel reads All captured, and the Progress HUD keeps the biome marked complete."}
+  ],
+  "5.0.0": [
+    {"audience":"shared", "title":"Recover Safari history from old logs", "details":"Copy logs from earlier Safari runs into your current instance’s logs folder, then choose Import logs in History. The importer can link midnight rollovers, match former names to your account, and backfill Main runs and sparklings while preserving live records."},
+    {"audience":"shared", "title":"Safari encounter counts", "details":"Stats shows Doomspiral and Wumpa checks. Ask for recorded counts in party chat with !doom, !wumpa, or !gemzie. Opening Vincent’s Dye Guide can sync your personal Emerald Dye total."},
+    {"audience":"shared", "title":"API capture stats and live milestones", "details":"Open Stats to refresh your API capture total and biome breakdown. Capture milestones count new personal catches as you play. Recorded run time and /playtimedetailed are shown separately."},
+    {"audience":"shared", "title":"Sparkling Critterdex", "details":"Open the Critterdex from Sparklings for biome progress and counts for all 37 critters. Choose a dex tier and jump back to any history tab. Start a new session directly from Profit."},
+    {"audience":"shared", "title":"Party sync recovery", "details":"Party sync preserves the current visit through temporary disconnects. Supported providers can add new party members to the existing connection. The backup connects after sustained primary failure."},
+    {"audience":"full", "title":"Per-critter ESP controls", "details":"Set glow outlines and boxes separately for each critter. You can also keep intact Rockmite mounds and remaining Sparkling checks highlighted after completing the relevant objectives."}
+  ],
+  "4.4.5": [
+    {"audience":"shared", "title":"Sparkling Checks Options", "details":"Optional Unique-mode checks turn off once with this update. Enable party-requested checks under Safari → Modes. Biome reports, the Biome complete banner, and /rates follow your choices. Sparkling mode keeps its usual checks."},
+    {"audience":"shared", "title":"Stable Forest and Haunted HUDs", "details":"Fixed flickering progress and objective displays while holding starting bird food or Shining Coins with starting-item announcements off."},
+    {"audience":"shared", "title":"Biome Hotspot Preferences", "details":"Rank the four biomes under Party → Interactions. Supported party sync servers use your ranking in equal-win ties."},
+    {"audience":"shared", "title":"Hotspots run counter", "details":"The HUD counts the current run after you join Safari and keeps counting when the same party resumes after a break."},
+    {"audience":"shared", "title":"Sparkling catch totals", "details":"Party catch announcements show the recorded catch number for that sparkling. A first catch displays #1 (NEW!)."},
+    {"audience":"shared", "title":"Quieter contest chat", "details":"Removed the automatic follow-up listing teammates still waiting to confirm their tickets."},
+    {"audience":"standard", "title":"Standard sightings and highlights", "details":"Sparkling alerts can use visible skins and corroborated particles. Alerts that start stay visible for their full duration. Partially visible critters retain a depth-tested box when whole-model glow is unavailable."},
+    {"audience":"standard", "title":"Hideyho banner removed", "details":"Standard no longer shows the Hideyho inside/outside location banner."},
+    {"audience":"full", "title":"Hideyho location banner", "details":"This update turns the inside/outside banner back on once. You can turn it off under Safari → Banner → Encounter alerts → Hideyho location."},
+    {"audience":"full", "title":"Sparkle Warping transfer delay", "details":"Automatic warps give teammates up to two seconds to finish traveling before the entry window closes. Your Reparty and Warp sliders still set the base timing."},
+    {"audience":"updater", "title":"Auto Update is enabled once", "details":"Full turns on verified automatic downloads the first time you launch this update. You can turn Auto Update off in the update screen, and that choice is saved."}
+  ],
+  "4.4.4": [
+    {"audience":"shared", "title":"Edition-specific What's New", "details":"See release highlights for your installed edition. Each edition remembers where you left off."},
+    {"audience":"standard", "title":"Torrhus Honeyhive markers", "details":"See beacons for ready hives from a distance using known Torrhus locations and saved refill timers."},
+    {"audience":"standard", "title":"Standard Highlights", "details":"Choose glow and boxes separately under Highlights → General. Visible Scrappies share one customizable color."},
+    {"audience":"standard", "title":"Safari party alerts", "details":"Party leaders announce pending downtime requests upon returning to Torrhus Canyon. A banner shows when a teammate reports a kick during Safari."},
+    {"audience":"standard", "title":"Hideyho keybind setup", "details":"Bind Accept Hideyho Quest at startup or in Safari Helpers. Press the key after Hideyho offers the quest in chat."}
+  ],
+  "4.4.3": [
+    {"audience":"shared", "title":"Shared edition settings", "details":"Switch editions in the same Minecraft instance and keep your HUD layouts, shared settings, edition preferences, and Safari records."},
+    {"audience":"standard", "title":"Standard Safari visuals", "details":"Standard glows clearly visible critters, marks live floor drops with a generic tile, and shows known Snoozle wall waypoints through terrain. Capsule trajectory previews and the Doomspiral lottery are available under Safari Helpers."},
+    {"audience":"shared", "title":"Settings reset and progress HUD controls", "details":"Restore default settings or turn off configurable features from the Reset tab. Saved Safari records stay intact. Customize each progress row or show just the timer."},
+    {"audience":"shared", "title":"Party sparkling commands", "details":"Use !sparkling to look up a player’s total, unique, and duplicate sparklings. Use !rates to see each responding party member’s session catches and runs per sparkling."},
+    {"audience":"updater", "title":"In-game update downloads", "details":"Choose whether to download updates for your Minecraft version from the update screen."}
+  ],
+  "4.4.2": [
+    {"audience":"shared", "title":"Biome Objectives controls", "details":"Choose which objective rows to show and which optional sparkling checks your run should require. Skipped checks no longer hold up biome completion or appear in your missing-objectives reply."},
+    {"audience":"shared", "title":"Safari Splits HUD", "details":"See when each biome finishes in Unique or Full Clear. Customize the time precision and show a compact summary of your current session."},
+    {"audience":"shared", "title":"Party profit commands", "details":"Use !profit with session, lifetime, week, or day. Each responding player reports their own saved Safari profit and the Bazaar pricing method used."},
+    {"audience":"shared", "title":"Safari capture stats", "details":"See a player’s total critter captures and biome counts in /sparkling. In party chat, use !captures for your own stats or !captures followed by an IGN."},
+    {"audience":"shared", "title":"Ubik’s Cube cooldown", "details":"Track the Rift’s Split or Steal cooldown across relogs. Enable the timer under SkyBlock → Helpers."}
+  ],
+  "4.4.1": [
+    {"audience":"shared", "title":"Hotspot party run count", "details":"The Hotspot HUD counts completed runs with your current party. Saved history preserves the count across reconnects, and roster changes start a new streak."},
+    {"audience":"shared", "title":"Personal best messages", "details":"Choose which boss and biome PB messages appear in local chat. Messages now include the relevant best time."},
+    {"audience":"shared", "title":"More reliable capture tracking", "details":"Improved how catch confirmations and capsule escapes match Shyworms, Hideon critters, and Rockmite mounds."},
+    {"audience":"shared", "title":"Doomspiral Lottery reveal", "details":"The reels reveal the result earlier and give regular and Sparkling Doomspirals distinct animated text."}
+  ],
+  "4.4.0": [
+    {"audience":"full", "title":"Critter nameplates", "details":"Choose vanilla tags, custom markers, both, or neither. Customize distance, pity, colors, and visibility by critter."},
+    {"audience":"full", "title":"Connection recovery", "details":"Two opt-in settings can reconnect after an unexpected Hypixel disconnect and return to SkyBlock from Prototype or Limbo."},
+    {"audience":"shared", "title":"Easier settings navigation", "details":"Find critter names, highlight colors, and HUD appearance in grouped settings pages."}
+  ],
+  "4.3.9": [
+    {"audience":"shared", "title":"HUD text customization", "details":"Give supported HUDs a custom title and choose separate colors for headings, labels, and values. HUD Appearance settings are available from the editor."},
+    {"audience":"full", "title":"World ESP customization", "details":"Critter names, nameplates, and highlight colors moved to Customization."},
+    {"audience":"shared", "title":"Biome Objectives reminders", "details":"Capture and sparkling-check reminders can be turned on or off individually."}
+  ],
+  "4.3.8": [
+    {"audience":"shared", "title":"Custom critter names", "details":"Rename any of the 37 critters in your local interface, including HUDs, alerts, and history. Party chat uses official names."},
+    {"audience":"shared", "title":"Party Hotspot controls", "details":"Use !hotspot on or !hotspot off to change Hotspot assigning for Sparkling Mutuals users in your party."}
+  ],
+  "4.3.7": [
+    {"audience":"full", "title":"Adjustable Sparkle Warping", "details":"Set the reparty and automatic warp deadlines separately. The reparty deadline also ends auto-party invites. Defaults are 22 seconds and 27 seconds."},
+    {"audience":"shared", "title":"HUD fonts and transparency", "details":"Use your resource pack’s font on mod HUDs and alerts. Background transparency now works the same way across HUD settings."},
+    {"audience":"shared", "title":"Emerald Dye party count", "details":"Use !dye to see each responding player’s recorded Emerald Dye drops."}
+  ],
+  "4.3.5": [
+    {"audience":"shared", "title":"Critter highlights and biome colors", "details":"Choose glow outlines or boxes, and set one color per biome or individual critter colors."},
+    {"audience":"shared", "title":"Custom ticket messages", "details":"Turn ticket-earned party messages on or off and set separate wording for Basic and First-Class tickets."}
+  ],
+  "4.3.4": [
+    {"audience":"shared", "title":"Hunting Box shard guidance", "details":"Compare sell offers, instant selling, and salvaging for all 37 Safari shards. Hover a row to see the estimated value and how its seven-day trading volume compares with other Safari shards."},
+    {"audience":"full", "title":"Daily Warp List refresh", "details":"The list checks for newly acquired sparklings once a day while connected to Hypixel, removes confirmed matches, and updates invite priorities."},
+    {"audience":"shared", "title":"HUD growth direction", "details":"Choose which direction HUDs grow as their contents change. Fresh installs use matching black backgrounds and border settings."},
+    {"audience":"shared", "title":"All Scannable Critter Checks", "details":"An optional Sparkle mode setting tracks ordinary scannable critters until checked, even when the party already owns their sparkling variants."}
+  ],
+  "4.3.2": [
+    {"audience":"shared", "title":"Safari sync during reconnects", "details":"The primary and backup servers preserve finalized Hotspot assignments and share corrected critter completion. Late arrivals can report their hotspot without moving assigned players."}
+  ],
+  "4.3.1": [
+    {"audience":"shared", "title":"Hotspot instructions and win counts", "details":"Party leaders can recover missing assignment messages after a reconnect. The Hotspot HUD retains the party’s last confirmed win counts while a new tally loads."}
+  ],
+  "4.3.0": [
+    {"audience":"shared", "title":"Shared critter progress", "details":"Compatible clients share per-critter completion for Safari mode displays. Local catches, history, and profit continue to come from your own run data."},
+    {"audience":"shared", "title":"Safari HUD and alert additions", "details":"Added a profitable critter checklist, a personal Lake Cleared alert, an entry cooldown timer, and a Hotspot HUD option to show only your own result."}
+  ],
+  "4.2.2": [
+    {"audience":"shared", "title":"Settings search and HUD shortcuts", "details":"Search across category and option names. Right-click a HUD in /sm gui to open its settings."},
+    {"audience":"shared", "title":"Backup Safari sync", "details":"Compatible clients can switch to an independent backup connection while preserving shared objectives, catches, and assignments during service interruptions."}
+  ],
+  "4.2.1": [
+    {"audience":"shared", "title":"Doomspiral Lottery visuals", "details":"The lottery gained a teal slot cabinet, scrolling reels, and a gold celebration for sparkling results."}
+  ],
+  "4.2.0": [
+    {"audience":"shared", "title":"Doomspiral Lottery", "details":"Watch a slot-machine reveal when Doomspiral is summoned nearby. The overlay hides spoilers until the result."},
+    {"audience":"full", "title":"Sparkling Auto-entry updates", "details":"Automatically select the lowest available Safari ticket after a confirmed sparkling warp, including while tabbed out. Successful entry announces you in party chat."}
+  ],
+  "4.1.2": [
+    {"audience":"full", "title":"Floor-drop visibility", "details":"Choose which supply types stay highlighted across modes."},
+    {"audience":"shared", "title":"Safari chat filters", "details":"Choose which types of Safari chat messages to hide."},
+    {"audience":"shared", "title":"Remembered history views", "details":"History tabs remember your scroll position, filters, and selections when reopened."}
+  ],
+  "4.1.1": [
+    {"audience":"shared", "title":"Profit periods and saved sessions", "details":"Review profit by day, week, or session in history. Use /newsession to file the current session and start another."},
+    {"audience":"shared", "title":"Safari visibility controls", "details":"Keep selected critters highlighted across modes."},
+    {"audience":"full", "title":"Hideyho location banner customization", "details":"Customize the banner that shows where Hideyho appears."}
+  ],
+  "4.1.0": [
+    {"audience":"shared", "title":"Shared Safari coordination", "details":"Sparkling Mutuals and SafariUtils can share objective evidence, sparkling sightings, and Hotspot assignments in the same run."},
+    {"audience":"full", "title":"Sparkling Auto-entry", "details":"Opt in to ticket entry after a verified sparkling warp from your party leader."},
+    {"audience":"full", "title":"Warp List priorities", "details":"Choose which players to invite for individual sparkling critters, with priority and availability controls for automatic invites."}
+  ],
+  "4.0.2": [
+    {"audience":"shared", "title":"Hunting Box value and market advice", "details":"See the estimated value of shards across visited Hunting Box pages and get market guidance for top Safari shards and Safari Essence."}
+  ],
+  "4.0.1": [
+    {"audience":"shared", "title":"HUD snapping", "details":"Align HUDs with guides and nudge their position a pixel at a time in the HUD editor."},
+    {"audience":"shared", "title":"Mixed-party Hotspot assigning", "details":"The party leader coordinates assignments and can tell teammates without the mod where to go in party chat."}
+  ],
+  "4.0.0": [
+    {"audience":"shared", "title":"Redesigned settings and HUDs", "details":"Settings gained search, themes, and a revised HUD editor. Biome Objectives now has a separate panel for Safari tasks and supplies."},
+    {"audience":"shared", "title":"Custom Safari alerts", "details":"Customize banners, sounds, and sparkling catch celebrations for Safari encounters and Miria’s contests."},
+    {"audience":"full", "title":"Warp Lists and sparkling collections", "details":"Import per-player Warp Lists from CSV and explore expanded achievements, sparkling dex tiers, and run history."},
+    {"audience":"standard", "title":"Sparkling collections", "details":"Explore expanded achievements, sparkling dex tiers, and run history."},
+    {"audience":"shared", "title":"Skill overflow tooltips", "details":"See the levels and progress earned beyond a skill’s usual cap in the SkyBlock Skills menu."}
+  ],
+  "3.6.4": [
+    {"audience":"full", "title":"Sparkle Warping party setup", "details":"Use /start to prepare the current party, save its returning players, and begin the warping cycle. Leeching can accept invites from a selected whitelist."}
+  ],
+  "3.6.3": [
+    {"audience":"shared", "title":"Hotspot assigning", "details":"Use /hotspot to coordinate who covers each Safari biome based on the party’s reported hotspots."}
+  ],
+  "3.6.0": [
+    {"audience":"shared", "title":"Mode-specific highlights", "details":"Hide critter or floor-drop highlights independently in each Safari mode."},
+    {"audience":"full", "title":"Water opacity", "details":"Adjust the opacity of Safari water."}
+  ],
+  "3.5.5": [
+    {"audience":"full", "title":"Clear Safari water", "details":"Reduce underwater fog and adjust water opacity while in the Safari."}
+  ],
+  "3.5.4": [
+    {"audience":"shared", "title":"Welcome shortcuts and command help", "details":"The welcome message gives quick access to settings, modes, history, and HUD editing. Use /sm help for a command list."}
+  ],
+  "3.5.3": [
+    {"audience":"shared", "title":"Safari profit rankings", "details":"Rank up to ten critters by estimated coins per run using Bazaar prices and expected captures."}
+  ],
+  "3.5.0": [
+    {"audience":"shared", "title":"Sparkling rates and profitable critters", "details":"Estimate how many runs a sparkling variant may take and use cached Bazaar data to find valuable critters."}
+  ],
+  "3.4.0": [
+    {"audience":"full", "title":"Garden Phantomleaf Solver", "details":"Use the search sounds to narrow down possible hiding spots, shown as highlighted locations."}
+  ],
+  "3.3.0": [
+    {"audience":"full", "title":"Sparkling skin detection", "details":"Recognize sparkling critters from known skins and names across loaded Safari biomes, with shared detection for alerts, ESP, and the nearby HUD."}
+  ],
+  "3.2.0": [
+    {"audience":"full", "title":"Floor-drop colors", "details":"Customize highlight colors for individual supply types."},
+    {"audience":"shared", "title":"Contest downtime", "details":"Coordinate party downtime when a Miria contest begins."}
+  ],
+  "3.1.0": [
+    {"audience":"full", "title":"Named Safari floor drops", "details":"See predicted supply types and colors on floor waypoints, with separate scaling for ESP text."}
+  ],
+  "3.0.0": [
+    {"audience":"shared", "title":"Three Safari modes", "details":"Choose Full Clear, Unique, or party-aware Sparkling mode. Progress, missing species, and capture HUDs follow your selected goal."},
+    {"audience":"shared", "title":"Safari personal bests", "details":"Track biome clear times and solo or duo boss records, with feedback when a catch sets a new best."}
+  ],
+  "2.0.0": [
+    {"audience":"shared", "title":"Safari helpers and HUDs", "details":"Configure in-run Safari displays and use party commands to coordinate runs."}
+  ],
+  "1.0.2": [
+    {"audience":"shared", "title":"Miria contest tracker", "details":"See the time left and your progress toward your ticket target."},
+    {"audience":"full", "title":"Party warp alerts", "details":"Coordinate party warps with dedicated alerts."}
+  ],
+  "1.0.1": [
+    {"audience":"shared", "title":"Missing sparkling lookup", "details":"Use !missing with a player name to see which time-saving sparkling critters they still need."}
+  ],
+  "1.0.0": [
+    {"audience":"shared", "title":"Sparkling mutuals and tickets", "details":"Use party commands to find shared sparkling needs and look up Safari ticket counts."}
+  ]
+}

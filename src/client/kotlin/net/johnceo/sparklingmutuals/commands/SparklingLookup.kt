@@ -20,7 +20,7 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
 
 /**
- * `/sparkling` — a player's Safari card: hunting level, sparkling discoveries, tickets and essence, with every line
+ * `/sparkling` — a player's Safari card: hunting level, sparkling discoveries, captures, tickets and essence, with every line
  * carrying a hover that lays out caught and missing sparklings per biome. `/sparkling <name>` for someone else,
  * `/sparkling <a> <b> ...` or `/sparkling party` for the sparklings all of them share.
  */
@@ -50,12 +50,17 @@ object SparklingLookup {
     private fun tell(text: String) { Minecraft.getInstance().player?.sendSystemMessage(LocalChat.component(text)) }
     private fun failure(error: Throwable) = (error as? ApiFailure)?.message ?: "Lookup failed. Try again."
 
-    private fun card(name: String) {
+    internal fun partyFinderCard(name: String, uuid: String, stillAllowed: () -> Boolean) = card(name, stillAllowed, announce = false, uuid = uuid)
+
+    private fun card(name: String, stillAllowed: () -> Boolean = { true }, announce: Boolean = true, uuid: String? = null) {
         val client = Minecraft.getInstance()
-        tell("[SM] Looking up $name...")
+        val connection = client.connection
+        val account = client.player?.uuid
+        if (announce) tell("[SM] Looking up $name...")
         executor.submit {
-            val result = runCatching { HypixelApi.getSafariProfile(HypixelApi.getPlayerUuid(name)) }
+            val result = runCatching { HypixelApi.getSafariProfile(uuid ?: HypixelApi.getPlayerUuid(name)) }
             client.execute {
+                if (client.connection !== connection || client.player?.uuid != account || !stillAllowed()) return@execute
                 result.onFailure { tell("[SM] ${failure(it)}") }.onSuccess { show(name, it) }
             }
         }
@@ -65,23 +70,35 @@ object SparklingLookup {
         val player = Minecraft.getInstance().player ?: return
         val hover = hover(profile.caught, profile.missing)
         wide.add(hover)
-        val lines = buildList {
-            add("§6§l$name")
-            add("§7Hunting level §f${profile.huntingLevel?.let { if (it > 60) "%.2f".format(it) else it.toInt().toString() } ?: "?"}")
-            add("§f${profile.caught.size}§7/${SafariRoster.all.size} sparklings §8(hover to expand)")
+        val lines = buildList<Component> {
+            fun line(text: String) { add(Component.literal(text)) }
+            line("§6§l$name")
+            line("§7Hunting level §f${profile.huntingLevel?.let { if (it > 60) "%.2f".format(it) else it.toInt().toString() } ?: "?"}")
+            line("§f${profile.caught.size}§7/${SafariRoster.all.size} sparklings §8(hover to expand)")
             profile.totalCaptured?.let { total ->
-                val repeats = maxOf(0L, total - profile.caught.size)
-                add("§7Total sparklings: §f$total §8($repeats duplicate${if (repeats == 1L) "" else "s"})")
+                val repeats = profile.duplicateSparklings ?: 0L
+                line("§7Total sparklings: §f$total §8($repeats duplicate${if (repeats == 1L) "" else "s"})")
             }
-            add("§7Tickets: " + SafariProfile.TICKET_TIERS.zip(listOf("§a", "§9", "§5", "§6"))
+            profile.totalCritterCaptures?.let { total ->
+                line("§7Total captures: §f${SafariCaptureReply.amount(total)}")
+                val details = Component.literal("§7Captures by biome: ")
+                val biomes = SafariBiome.entries.filter { it in profile.biomeCaptures }
+                biomes.forEachIndexed { index, biome ->
+                    if (index > 0) details.append(" §8| ")
+                    details.append(Component.literal(biome.label).withColor(biome.color and 0xFFFFFF))
+                        .append(" §f${SafariCaptureReply.amount(profile.biomeCaptures.getValue(biome))}")
+                }
+                add(details)
+            }
+            line("§7Tickets: " + SafariProfile.TICKET_TIERS.zip(listOf("§a", "§9", "§5", "§6"))
                 .joinToString(" §8| ") { (tier, colour) -> "$colour${profile.tickets[tier] ?: 0}" } +
                 " §8| §b(${profile.tickets.values.sum()})")
-            profile.essence?.let { add("§7Safari Essence: §d" + "%,d".format(it)) }
+            profile.essence?.let { line("§7Safari Essence: §d" + "%,d".format(it)) }
         }
         val rule = Component.literal("                    ").withStyle(ChatFormatting.GOLD, ChatFormatting.STRIKETHROUGH)
         player.sendSystemMessage(rule)
         // One message per line, each with the hover, so it's one hover away wherever the cursor is.
-        lines.forEach { line -> player.sendSystemMessage(Component.literal(line).withStyle { it.withHoverEvent(HoverEvent.ShowText(hover)) }) }
+        lines.forEach { line -> player.sendSystemMessage(net.johnceo.sparklingmutuals.safari.ui.CritterNames.component(line.copy().withStyle { it.withHoverEvent(HoverEvent.ShowText(net.johnceo.sparklingmutuals.safari.ui.CritterNames.component(hover))) })) }
         player.sendSystemMessage(rule)
     }
 
@@ -144,7 +161,7 @@ object SparklingLookup {
 
     private const val SEPARATOR = " §8| "
     private fun hover(caught: List<String>, missing: List<String>): MutableComponent {
-        val font = Minecraft.getInstance().font
+        val font = net.johnceo.sparklingmutuals.hud.HudFonts.font
         val tables = listOf(caught, missing).map { table(columns(it)) }
         val width = tables.maxOf { it.second }
         fun rule(c: Char) = Component.literal(c.toString().repeat(maxOf(4, width / maxOf(1, font.width(c.toString())))) + "\n")
@@ -161,7 +178,7 @@ object SparklingLookup {
      * isn't monospaced, so cells are padded with spaces measured in the game's font. Returns the renderer and width.
      */
     private fun table(columns: List<List<String>>): Pair<(Component) -> Component, Int> {
-        val font = Minecraft.getInstance().font
+        val font = net.johnceo.sparklingmutuals.hud.HudFonts.font
         val space = maxOf(1, font.width(" "))
         val separator = font.width(Component.literal(SEPARATOR))
         val starts = IntArray(columns.size)

@@ -1,3 +1,4 @@
+// Hunting Helper: not in upstream SM; registered in sparkling-mutuals.mixins.json after SafariShinyMixin.
 package net.johnceo.sparklingmutuals.mixin;
 
 import net.johnceo.sparklingmutuals.safari.esp.SafariEsp;

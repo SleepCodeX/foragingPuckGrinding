@@ -1,10 +1,12 @@
 package net.johnceo.sparklingmutuals.sync
 
 import com.google.gson.*
+import net.johnceo.sparklingmutuals.config.HotspotPreferences
 import net.johnceo.sparklingmutuals.safari.SafariBiome
 
 /** SafariUtils aggregate v2/v3 and hotspots-v1. */
 internal object PartySyncProtocol {
+    const val HOTSPOT_PREFERENCES = "hotspot-preferences-v1"
     const val AGGREGATE_VERSION = 3
     const val AGGREGATE_SIZE = 39
     const val HELD_COINS = 38
@@ -60,6 +62,11 @@ internal object PartySyncProtocol {
         }.toString().also { require(it.toByteArray(Charsets.UTF_8).size <= 4096) }
     }
     fun biome(raw: String?) = SafariBiome.entries.firstOrNull { it.name == raw }
+    fun hotspotPreference(value: JsonElement?): List<SafariBiome>? {
+        val entries = value?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        if (entries.size() != SafariBiome.entries.size) return null
+        return HotspotPreferences.parse(entries.map { text(it, 7) ?: return null })
+    }
     val codes = mapOf("fd" to SafariBiome.FOREST,"cd" to SafariBiome.CAVERN,"id" to SafariBiome.ICY,"hd" to SafariBiome.HAUNTED)
     val species = listOf("Cavernfish","Flitter","Shyworm","Driftling","Chuckwalla","Rockmite","Scrappy","Snoozle","Gemzie",
         "Strongarm","Tepid","Polaris","Shuddersquid","Billygoat","Mantis Shrimp","Nozzlenose","Troodon","Wumpa",
@@ -142,7 +149,11 @@ internal class PartySyncState(val self: String, roster: Set<String>) {
     var serverRun: String? = null; private set
     private var revision = -1L
     val locks = linkedMapOf<String,SafariBiome>()
-    val reports = linkedMapOf<String,SafariBiome>()
+    private val hotspotReports = mutableMapOf<String, SafariBiome>()
+    fun actualHotspot(player: String): SafariBiome? = hotspotReports[player]
+    fun observeHotspot(player: String, biome: SafariBiome) {
+        if (player in roster) hotspotReports.putIfAbsent(player, biome)
+    }
     val hotspotWins = linkedMapOf<String,Int>()
     val sentNotifications = mutableSetOf<String>()
     data class Notification(val id: String,val player: String,val biome: SafariBiome)
@@ -219,6 +230,10 @@ internal class PartySyncState(val self: String, roster: Set<String>) {
         }
         locks.putAll(next); return true
     }
+    /** Only the transport's accepted same-visit expansion may replace authoritative run identity. */
+    fun expandedRun(run: String) {
+        serverRun=run; revision=-1; notifications=emptyList(); acknowledgedReports.clear()
+    }
     val acknowledgedReports = mutableMapOf<String,SafariBiome>()
     fun hotspots(payload: JsonObject): Boolean = runCatching {
         if(PartySyncProtocol.integer(payload.get("version"),1,1)==null) return false
@@ -266,7 +281,11 @@ internal class PartySyncState(val self: String, roster: Set<String>) {
             addProperty("run",run);addProperty("revision",rev);add("counts",fair.deepCopy())
         }
         hotspotWins.clear();fair.entrySet().forEach { hotspotWins[it.key]=it.value.asInt }
-        if(acceptedReports!=null) acknowledgedReports.putAll(acceptedReports)
+        if (acceptedReports != null) {
+            acknowledgedReports.putAll(acceptedReports)
+            // Keep confirmed HUD reports for this visit even when transport retry state is cleared.
+            hotspotReports.putAll(acceptedReports)
+        }
         notifications=if(conflict) emptyList() else pending
         true
     }.getOrDefault(false)

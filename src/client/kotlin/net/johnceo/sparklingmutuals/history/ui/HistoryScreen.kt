@@ -13,11 +13,14 @@ import net.johnceo.sparklingmutuals.history.AchievementRules
 import net.johnceo.sparklingmutuals.history.SparklingDexType
 import net.johnceo.sparklingmutuals.history.BazaarPrices
 import net.johnceo.sparklingmutuals.history.PlaytimeReader
+import net.johnceo.sparklingmutuals.history.OwnStats
 import net.johnceo.sparklingmutuals.history.ProfitPeriods
 import net.johnceo.sparklingmutuals.history.ProfitTimeframe
 import net.johnceo.sparklingmutuals.history.ProfitTotals
 import net.johnceo.sparklingmutuals.history.RunHistory
 import net.johnceo.sparklingmutuals.history.RunRecord
+import net.johnceo.sparklingmutuals.history.SafariEncounter
+import net.johnceo.sparklingmutuals.history.SafariEncounterHistory
 import net.johnceo.sparklingmutuals.history.HistoryQueries
 import net.johnceo.sparklingmutuals.history.SparklingLog
 import net.johnceo.sparklingmutuals.safari.SafariBiome
@@ -28,7 +31,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.input.MouseButtonEvent
-import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 
 /**
@@ -36,7 +38,7 @@ import net.minecraft.network.chat.Component
  * included) so the panel shares one look; clickable areas are collected while drawing and checked on the next click.
  * Parts that would overflow a small window shrink to fit.
  */
-class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS) : Screen(Component.literal("Sparkling Mutuals history")) {
+class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS) : Screen(net.minecraft.client.Minecraft.getInstance(), net.johnceo.sparklingmutuals.hud.HudFonts.font, Component.literal("Sparkling Mutuals history")) {
     enum class Tab(val label: String, val colour: Int) {
         RUNS("Runs", 0xFF55CC66.toInt()), BESTS("Bests", 0xFF55DDDD.toInt()), SPARKLINGS("Sparklings", 0xFFFF77DD.toInt()),
         ACHIEVEMENTS("Achievements", 0xFFFFAA22.toInt()), STATS("Stats", 0xFF7799FF.toInt()), PROFIT("Profit", 0xFFFFD84A.toInt())
@@ -65,11 +67,7 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
     private var profitTimeframe = restored.profitTimeframe
     private var selectedProfitSession: Int? = restored.selectedProfitSession
     private var mineOnly = restored.mineOnly
-    private var dexType=restored.dexType
-    private var dexMenu=false
-    private var dexMenuScroll=0
-    private var dexButton=IntArray(4)
-    private var dexVisible=10
+    private var dexType = restored.dexType
     private var filter = restored.filter
     private var achievementSort = restored.achievementSort
     private var listTop = 0; private var listBottom = 0; private var listRows = 1; private var listSize = 0
@@ -83,8 +81,10 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
     private var scrollHandle: ScrollHandle? = null
     private var draggingScroll: Tab? = null
     private var scrollGrab = 0.0
+    private var requestedStats = false
 
     override fun init() {
+        if (tab == Tab.STATS && !requestedStats) requestStats()
         runSearch = EditBox(font, 0, 0, 180, 16, Component.literal("Search run number")).also {
             it.setMaxLength(20); it.value = runQuery; it.setHint(Component.literal("Jump to run #"))
             it.setResponder { query ->
@@ -103,6 +103,7 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
 
     override fun onClose() { minecraft.smSetScreen(parent) }
     override fun removed() {
+        requestedStats = false
         rememberedNavigation = Navigation(scroll.toMap(), sparklingRunsOnly, runSort, filteredRuns().getOrNull(selectedRun)?.number ?: -1, runQuery,
             profitTimeframe, selectedProfitSession, mineOnly, dexType, critterQuery, filter, achievementSort)
         super.removed()
@@ -112,7 +113,6 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
     override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
         super.extractRenderState(g, mouseX, mouseY, delta)
         hits.clear()
-        if(tab!=Tab.SPARKLINGS) dexMenu=false
         scrollHandle = null
         if (draggingScroll != tab) draggingScroll = null
         pw = minOf(640, width - 20); ph = minOf(340, height - 50)
@@ -138,7 +138,6 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
         } else if (tab == Tab.SPARKLINGS) {
             critterSearch.x = px + 8; critterSearch.y = py + 22; critterSearch.width = maxOf(60, (pw * .60f).toInt() - 16)
             critterSearch.extractRenderState(g, mouseX, mouseY, delta)
-            if(dexMenu) drawDexMenu(g,mouseX,mouseY)
         }
     }
 
@@ -157,9 +156,19 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
             pose.pushMatrix(); pose.translate(x + tabW / 2f, y + 9f - 4f * scale); pose.scale(scale, scale)
             g.text(font, t.label, -font.width(t.label) / 2, 0, if (on) 0xFF101010.toInt() else TEXT, !on)
             pose.popMatrix()
-            hits += Hit(x, y, tabW, 18) { tab = t }
+            hits += Hit(x, y, tabW, 18) {
+                if (tab != t) {
+                    tab = t
+                    if (t == Tab.STATS) requestStats()
+                }
+            }
             x += tabW + 6
         }
+    }
+
+    private fun requestStats() {
+        requestedStats = true
+        OwnStats.openStats(minecraft)
     }
 
     // ------------------------------------------------------------------ runs
@@ -205,15 +214,27 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
             }
             if (help.isNotEmpty()) tip(g, mx, my, x - font.width(h) / 2 - 3, headerY - 1, font.width(h) + 6, ROW, h, help)
         }
-        listTop = headerY + 12; listBottom = py + ph - 48; listRows = maxOf(1, (listBottom - listTop) / ROW); listSize = runs.size
+        listTop = headerY + 12
+        val detailBottom = py + ph - 25
+        val detailRoom = detailBottom - listTop - ROW - 4
+        val detailHeight = when {
+            detailRoom >= 76 + 2 * ROW -> 76
+            detailRoom >= 36 -> 36
+            detailRoom >= 17 -> 17
+            else -> 0
+        }
+        var jump = -1
         if (pendingRunJump) {
-            val index = HistoryQueries.runIndex(runs, runQuery)
-            if (index >= 0) {
-                selectedRun = index
-                scroll[Tab.RUNS] = (index - listRows / 2).coerceIn(0, maxOf(0, runs.size - listRows))
-            }
+            jump = HistoryQueries.runIndex(runs, runQuery)
+            if (jump >= 0) selectedRun = jump
             pendingRunJump = false
         }
+        val detail = runs.getOrNull(selectedRun)
+        val detailTop = detailBottom - if (detail != null) detailHeight else 18
+        listBottom = detailTop - 4
+        listRows = maxOf(1, (listBottom - listTop) / ROW)
+        listSize = runs.size
+        if (jump >= 0) scroll[Tab.RUNS] = jump - listRows / 2
         val offset = clampScroll(Tab.RUNS)
         if (runs.isEmpty()) centred(g, if (all.isEmpty()) "No runs saved yet: finish a Safari run, or /sm history import." else "No runs match the current filters.",
             px + pw / 2, listTop + 20, MUTED)
@@ -222,7 +243,10 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
             val run = runs.getOrNull(index) ?: break
             val y = listTop + i * ROW
             val hover = mx in px + 4 until px + pw - 4 && my in y - 1 until y + ROW - 1
-            if (index == selectedRun || hover) g.fill(px + 4, y - 1, px + pw - 4, y + ROW - 1, if (index == selectedRun) 0x40FFFFFF else 0x18FFFFFF)
+            if (index == selectedRun) {
+                g.fill(px + 4, y - 1, px + pw - 4, y + ROW - 1, 0x34E8A33A)
+                g.fill(px + 4, y - 1, px + 6, y + ROW - 1, GOLD)
+            } else if (hover) g.fill(px + 4, y - 1, px + pw - 4, y + ROW - 1, 0x18FFFFFF)
             val cells = listOf("#${run.number}", WHEN.format(Instant.ofEpochMilli(run.start).atZone(ZoneId.systemDefault())), if (run.imported && run.length == 0L) "-" else clock(run.length),
                 "${run.party}/$total", "${run.you}/$total", run.caught.toString(), (if (run.coinsEstimated) "~" else "") + BazaarPrices.format(run.coins))
             if (run.hasSparkling()) {
@@ -233,29 +257,101 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
                 val colours = intArrayOf(TEXT, TEXT, MUTED, if (run.party >= total) 0xFF55FF55.toInt() else 0xFFDDDDDD.toInt(), 0xFF77BBFF.toInt(), 0xFF88DD88.toInt(), GOLD)
                 cells.forEachIndexed { c, text -> centred(g, text, px + Math.round(pw * at[c]), y, colours[c]) }
             }
-            hits += Hit(px + 4, y - 1, pw - 8, ROW) { selectedRun = if (selectedRun == index) -1 else index }
+            hits += Hit(px + 4, y - 1, pw - 8, ROW) {
+                selectedRun = if (selectedRun == index) -1 else index
+                if (selectedRun >= 0) {
+                    val rowsWithDetail = maxOf(1, (detailBottom - detailHeight - 4 - listTop) / ROW)
+                    scroll[Tab.RUNS] = maxOf(offset, selectedRun - rowsWithDetail + 1)
+                }
+            }
         }
         scrollbar(g, offset, px + pw - 8)
-        val detailY = py + ph - 44
-        val detail = runs.getOrNull(selectedRun)
-        if (detail != null) {
-            if (detail.hasSparkling()) centred(g, "§d✦ ${detail.sparklings.size} Sparkling${if (detail.sparklings.size == 1) "" else "s"}: " +
-                detail.sparklings.joinToString("§7, ") { colour(it.substringAfter(':')) + it.substringAfter(':') } + " §d✦", px + pw / 2, detailY, PINK)
-            else centred(g, "§7No sparklings this run", px + pw / 2, detailY, MUTED)
-            val splits = SafariBiome.entries.mapNotNull { b -> detail.splits[b.label]?.let { "§f${b.label} §b${pbTime(it)}" } }
-            val extra = "§7Macaws §f${detail.macaws}  §7Rainbow Feathers §f${detail.feathers}  §7Loot shares §f${detail.lootShares}  §7Tickets §f${detail.tickets}" +
-                (if (detail.safariEssence >= 0) "  §7Essence §f${detail.safariEssence}" else "") +
-                (if (detail.summaryShards >= 0) "  §7Shards §f${detail.summaryShards}" else "") +
-                if (detail.imported) "  §8(from logs${if (detail.modeEstimated || detail.coinsEstimated) "; mode/profit estimated" else ""})" else "  §7Party §f${detail.partySize}"
-            centred(g, if (splits.isEmpty()) extra else splits.joinToString(" §8· "), px + pw / 2, detailY + 11, TEXT)
-            if (mx in px until px + pw && my in detailY until detailY + 22)
-                g.setComponentTooltipForNextFrame(font, listOfNotNull(Component.literal(extra),
-                    detail.hotspot.takeIf { it.isNotEmpty() }?.let { Component.literal("Hotspot: $it") },
-                    detail.huntingXp.takeIf { it >= 0 }?.let { Component.literal("Hunting XP: %,d".format(it)) }), mx, my)
-        } else if (runs.isNotEmpty()) centred(g, "§8Click a run for details", px + pw / 2, detailY + 5, DIM)
+        if (detail != null && detailHeight > 0) runSummary(g, mx, my, detail, detailTop, detailHeight)
+        else if (runs.isNotEmpty()) centred(g, "Click a run for details", px + pw / 2, detailBottom - 13, DIM)
         val fy = py + ph - 20
         toggle(g, mx, my, px + pw / 2 - 150, fy, "Sparkling Runs", sparklingRunsOnly) { sparklingRunsOnly = !sparklingRunsOnly; selectedRun = -1; scroll[Tab.RUNS] = 0 }
         button(g, mx, my, px + pw / 2 - 30, fy, 110, "Sort: ${runSort.label}") { runSort = RunSort.entries[(runSort.ordinal + 1) % RunSort.entries.size]; selectedRun = -1; pendingRunJump = runQuery.isNotBlank() }
+    }
+
+    private fun runSummary(g: GuiGraphicsExtractor, mx: Int, my: Int, run: RunRecord, y: Int, height: Int) {
+        val left = px + 8
+        val right = px + pw - 8
+        val chipWidth = right - left - 18
+        val firstColumn = chipWidth * 56 / 100
+        val secondColumn = chipWidth - firstColumn
+        g.fill(left, y, right, y + height, 0xE0221D17.toInt())
+        g.outline(left, y, right - left, height, 0x806E5533.toInt())
+        g.fill(left, y, left + 2, y + height, GOLD)
+
+        val mode = when (run.mode) {
+            "UNIQUE" -> "Unique Run"
+            "FULL_CLEAR" -> "Full Clear"
+            "SPARKLING" -> "Sparkling"
+            else -> "Unknown"
+        }
+        val modeDetails = listOfNotNull("Run mode",
+            mode + if (run.modeEstimated) " (estimated from logs)" else "",
+            when (run.hotspotRun) {
+                true -> "Hotspot assigning was enabled during this run."
+                false -> "Hotspot assigning stayed off."
+                null -> "Hotspot assigning status wasn’t recorded."
+            },
+            run.hotspot.takeIf { it.isNotBlank() }?.let { "Hunting hotspot: $it" })
+        val names = run.partyMembers?.values?.filter { it.isNotBlank() }.orEmpty().sortedBy { it.lowercase(Locale.ROOT) }
+        val partyDetails = listOf("Party members") + names +
+            if (run.partyMembers == null) listOf("Only the party size was recorded for this run.")
+            else if (names.size < run.partySize) listOf("Some player names were unavailable.") else emptyList()
+        val rewards = listOfNotNull("Run rewards", "${run.tickets} tickets used", "${run.macaws} Macaws",
+            run.safariEssence.takeIf { it >= 0 }?.let { "%,d Safari Essence".format(it) },
+            run.summaryShards.takeIf { it >= 0 }?.let { "%,d shards".format(it) },
+            run.huntingXp.takeIf { it >= 0 }?.let { "%,d Hunting XP".format(it) },
+            if (run.imported) "Imported from logs." else null,
+            if (run.coinsEstimated) "Coin value estimated." else null)
+        if (height >= 36) {
+            val heading = "Run #${run.number}"
+            g.text(font, heading, left + 6, y + 5, GOLD)
+            val time = cut("", WHEN.format(Instant.ofEpochMilli(run.start).atZone(ZoneId.systemDefault())),
+                (right - left - font.width(heading) - 20).coerceAtLeast(1))
+            g.text(font, time, right - 6 - font.width(time), y + 5, MUTED)
+            tip(g, mx, my, left + 2, y + 2, right - left - 3, 14, *rewards.toTypedArray())
+        }
+        val chipTop = y + if (height >= 36) 18 else 1
+        runSummaryChip(g, mx, my, left + 6, chipTop, firstColumn, "Mode",
+            mode + if (run.hotspotRun == true) " · Hotspot" else "", if (run.hotspotRun == true) GOLD else TEXT, modeDetails)
+        runSummaryChip(g, mx, my, left + 12 + firstColumn, chipTop, secondColumn, "Party",
+            if (run.partySize == 1) "1 player" else "${run.partySize} players", TEXT, partyDetails)
+        if (height < 76) return
+
+        val stats = listOf("Duration" to if (run.length > 0) clock(run.length) else "–",
+            "Loot shares" to run.lootShares.toString(), "Feathers" to run.feathers.toString(),
+            "Coins" to ((if (run.coinsEstimated) "~" else "") + BazaarPrices.format(run.coins)))
+        val statsWidth = right - left - 12
+        val statWidth = statsWidth / stats.size
+        stats.forEachIndexed { index, (label, value) ->
+            val x = left + 6 + index * statWidth
+            val center = x + statWidth / 2
+            if (index != 0) g.fill(x, y + 38, x + 1, y + 55, 0x30998056)
+            centred(g, cut("", label, statWidth - 6), center, y + 37, MUTED)
+            centred(g, cut("", value, statWidth - 6), center, y + 47, if (label == "Coins") GOLD else TEXT)
+            if (label == "Coins") tip(g, mx, my, x, y + 35, statWidth, 22, *rewards.toTypedArray())
+        }
+        val splits = SafariBiome.entries.mapNotNull { biome -> run.splits[biome.label]?.let { "${biome.label}  ${pbTime(it)}" } }
+        val sparklings = run.sparklings.map { "${it.substringAfter(':')} · ${it.substringBefore(':')}" }
+        runSummaryChip(g, mx, my, left + 6, y + 58, firstColumn, "Biome splits", "${splits.size}/${SafariBiome.entries.size}", TEXT,
+            listOf("Biome splits") + splits.ifEmpty { listOf("No biome times recorded.") })
+        runSummaryChip(g, mx, my, left + 12 + firstColumn, y + 58, secondColumn, "Sparklings", sparklings.size.toString(),
+            if (sparklings.isEmpty()) MUTED else PINK, listOf("Sparklings") + sparklings.ifEmpty { listOf("No sparklings this run.") })
+    }
+
+    private fun runSummaryChip(g: GuiGraphicsExtractor, mx: Int, my: Int, x: Int, y: Int, w: Int,
+        label: String, value: String, color: Int, tooltip: List<String>) {
+        val hover = mx in x until x + w && my in y until y + 14
+        g.fill(x, y, x + w, y + 14, if (hover) 0xFF443526.toInt() else 0xFF32271C.toInt())
+        val fittedLabel = cut("", label, (w / 2 - 6).coerceAtLeast(1))
+        val fittedValue = cut("", value, (w - font.width(fittedLabel) - 13).coerceAtLeast(1))
+        g.text(font, fittedLabel, x + 4, y + 3, MUTED)
+        g.text(font, fittedValue, x + w - 4 - font.width(fittedValue), y + 3, color)
+        tip(g, mx, my, x, y, w, 14, *tooltip.toTypedArray())
     }
 
     // ------------------------------------------------------------------ bests
@@ -339,7 +435,7 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
 
     private fun sparklings(g: GuiGraphicsExtractor, mx: Int, my: Int) {
         val self = minecraft.player?.name?.string.orEmpty()
-        val entries = SparklingLog.entries.filter { (!mineOnly || it.player.equals(self, true)) && HistoryQueries.matchesCritter(it, critterQuery) }
+        val entries = SparklingLog.entries.filter { (!mineOnly || SparklingLog.isPersonal(it, self)) && HistoryQueries.matchesCritter(it, critterQuery) }
         val listW = Math.round(pw * .60f)
         g.text(font, "Sparkling History", px + 8, py + 6, PINK)
         "${entries.size} catch${if (entries.size == 1) "" else "es"}".let { g.text(font, it, px + listW - font.width(it), py + 6, MUTED) }
@@ -370,53 +466,33 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
             (entry.tickets?.let { "§e$it" } ?: "§8-").let { g.text(font, it, px + listW - font.width(it), y, TEXT) }
         }
         scrollbar(g, offset, px + listW + 6)
-        // Your dex, by biome, in two columns; shrunk to fit a short window.
-        val dx = px + listW + 16
-        val counts=Achievements.sparklingCounts()
-        val dex = AchievementRules.dex(counts,dexType.required)
-        g.text(font, dexType.label, dx, py + 6, GOLD)
-        val selectorW=(px+pw-10-dx).coerceAtLeast(60)
-        dexButton=intArrayOf(dx,py+22,selectorW,15)
-        button(g,mx,my,dx,py+22,selectorW,cut("","Dex Type: ${dexType.label} ▾",selectorW-8)) { dexMenu=!dexMenu }
-        "${dex.size}/${SafariRoster.all.size}".let { g.text(font, it, px + pw - 10 - font.width(it), py + 6, TEXT) }
-        val biomes = SafariBiome.entries
-        val half = (biomes.size + 1) / 2
-        val needed = IntArray(2).also { n -> biomes.forEachIndexed { b, biome -> n[if (b < half) 0 else 1] += ROW + 1 + 10 * biome.critters.size + 4 } }
-        val s = minOf(1f,((ph-70).coerceAtLeast(1)).toFloat()/needed.max()).coerceAtLeast(.2f)
-        val pose = g.pose()
-        pose.pushMatrix(); pose.translate(dx.toFloat(), (py + 44).toFloat()); pose.scale(s, s)
-        val colW = Math.round((px + pw - 10 - dx) / 2f / s)
-        val colY = intArrayOf(0, 0)
-        biomes.forEachIndexed { b, biome ->
-            val col = if (b < half) 0 else 1
-            val x = col * colW
-            val have = biome.critters.count { it.name in dex }
-            g.text(font, "§l§n${biome.label}§r §7$have/${biome.critters.size}", x, colY[col], biome.color)
-            colY[col] += ROW + 1
-            for (critter in biome.critters) {
-                g.text(font, if (critter.name in dex) colour(critter.name) + critter.name else "§8" + critter.name, x + 4, colY[col], TEXT)
-                tip(g,mx,my,dx+((x+4)*s).toInt(),py+44+(colY[col]*s).toInt(),(font.width(critter.name)*s).toInt().coerceAtLeast(1),(10*s).toInt().coerceAtLeast(1),
-                    critter.name,"${counts[critter.name] ?: 0} credited catches · ${dexType.required} required")
-                colY[col] += 10
-            }
-            colY[col] += 4
-        }
-        pose.popMatrix()
+        dexSummary(g, mx, my, px + listW + 16)
         toggle(g, mx, my, px + 8, py + ph - 20, "Mine only", mineOnly) { mineOnly = !mineOnly; scroll[Tab.SPARKLINGS] = 0 }
     }
 
-    private fun drawDexMenu(g: GuiGraphicsExtractor,mx: Int,my: Int) {
-        hits.clear()
-        val w=maxOf(dexButton[2],150).coerceAtMost(pw-16)
-        val x=(dexButton[0]+dexButton[2]-w).coerceAtLeast(px+8);val y=dexButton[1]+18
-        dexVisible=((py+ph-26-y)/18).coerceIn(1,SparklingDexType.entries.size)
-        dexMenuScroll=dexMenuScroll.coerceIn(0,SparklingDexType.entries.size-dexVisible)
-        g.fill(x-2,y-2,x+w+2,y+dexVisible*18+1,0xFF11141C.toInt())
-        g.outline(x-2,y-2,w+4,dexVisible*18+3,GOLD)
-        SparklingDexType.entries.drop(dexMenuScroll).take(dexVisible).forEachIndexed { i,type ->
-            button(g,mx,my,x,y+i*18,w,"${type.label}  (${type.required}x)") { dexType=type;dexMenu=false }
+    private fun dexSummary(g: GuiGraphicsExtractor, mx: Int, my: Int, x: Int) {
+        val dex = AchievementRules.dex(Achievements.sparklingCounts(), dexType.required)
+        val right = px + pw - 10
+        val w = (right - x).coerceAtLeast(1)
+        val total = "${dex.size}/${SafariRoster.all.size}"
+        g.text(font, cut("", dexType.label, (w - font.width(total) - 6).coerceAtLeast(1)), x, py + 6, PINK)
+        g.text(font, total, right - font.width(total), py + 6, TEXT)
+        button(g, mx, my, x, py + 22, w, cut("", "Open Critterdex", (w - 6).coerceAtLeast(1))) {
+            minecraft.smSetScreen(SparklingDexScreen(dexType) { tier ->
+                dexType = tier
+                tab = Tab.SPARKLINGS
+                minecraft.smSetScreen(this)
+            })
         }
-        if(dexVisible<SparklingDexType.entries.size) g.text(font,"↕",x+w-10,y+dexVisible*18-10,GOLD)
+        for ((index, biome) in SafariBiome.entries.withIndex()) {
+            val y = py + 49 + index * 24
+            if (y + 16 >= py + ph - 24) break
+            val have = biome.critters.count { it.name in dex }
+            val caption = "$have/${biome.critters.size}"
+            g.text(font, biome.label, x, y, biome.color)
+            g.text(font, caption, right - font.width(caption), y, MUTED)
+            bar(g, x, y + 12, w, 3, have.toDouble() / biome.critters.size, biome.color)
+        }
     }
 
     // ------------------------------------------------------------------ achievements
@@ -496,8 +572,8 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
         val rows = listOf(
             Triple("Saved runs", "%,d".format(runs.size), "Live and imported runs; excludes runs over 30m."),
             Triple("Recorded run time", hours(played), "Total known time in saved runs."),
-            Triple("Safari playtime", if (PlaytimeReader.minutes > 0) hours(PlaytimeReader.safariMillis()) else "§7open /playtime → Safari",
-                "Safari /playtime plus newer saved runs."),
+            Triple("Safari playtime", PlaytimeReader.menuMillis?.let(::hours) ?: "§7open /playtimedetailed",
+                "The last Safari playtime reported by /playtimedetailed."),
             Triple("Average run (<10m)", HistoryQueries.averageLength(runs)?.let(::clock) ?: "-",
                 "Known run times under 10m, including imports."),
             Triple("37/37 runs", "${runs.count { it.party >= all }}", "Runs with all 37 types caught or loot-shared."),
@@ -510,11 +586,14 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
                 (if (played > 0) " §7· " + BazaarPrices.format(runs.sumOf { maxOf(0L, it.coins) } * 3_600_000L / played) + "/h" else ""),
                 "Your shards, feathers and known essence before fees and ticket costs. Includes loot shares and import estimates."),
             Triple("Tickets used (recorded)", "%,d".format(runs.sumOf { it.tickets }), "Confirmed ticket uses in saved runs. Missing logs may undercount."),
-            Triple("Sparklings (caught / seen)", "${SparklingLog.entries.count { it.player.equals(self, true) }} / ${SparklingLog.entries.size}", "You: personal catches. Seen: all recorded party catches, including imports."),
+            Triple("Sparklings (caught / seen)", "${SparklingLog.entries.count { SparklingLog.isPersonal(it, self) }} / ${SparklingLog.entries.size}", "You: personal catches. Seen: all recorded party catches, including imports."),
             Triple("Sparkling dex", "${Achievements.ownDex().size}/$all", "Your caught types plus cached profile discoveries."),
             Triple("Tickets since last sparkling", "${SparklingLog.ticketsSinceSparkling}", "Ticket uses since the last recorded party sparkling."),
             Triple("Macaws", "${runs.sumOf { it.macaws }}" + (if (runs.isEmpty()) "" else " §7· ${runs.count { it.macaws > 0 } * 100 / runs.size}% of runs"), "Your catches and loot-shared Macaws. Percentage: runs with at least one."),
             Triple("Runs since Macaw", "${Achievements.runsSinceMacaw}", "Runs since a caught or loot-shared Macaw. Includes imports."),
+            Triple("Doomspiral checks", "%,d".format(SafariEncounterHistory.count(SafariEncounter.DOOMSPIRAL)), "Main-server ritual announcements and encounters confirmed by saved runs."),
+            Triple("Wumpa checks", "%,d".format(SafariEncounterHistory.count(SafariEncounter.WUMPA)), "Main-server footsteps announcements and encounters confirmed by saved runs."),
+            Triple("Gemzie checks", "%,d".format(SafariEncounterHistory.count(SafariEncounter.GEMZIE)), "Three per Main-server chamber opening or encounter confirmed by a saved run."),
             Triple("Contests completed", "${Achievements.contestsCompleted}", "Contests where you met your ticket target."))
         val rowWidth = rows.maxOf { (label, value) -> font.width(label) + font.width(value) + 12 }
         val s = minOf(fit(rows.size * ROW, py + ph - 26 - (py + 22)),
@@ -532,12 +611,13 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
         rows.forEachIndexed { i, row -> tip(g, mx, my, px + 10, py + 22 + (i * ROW * s).toInt(),
             (pw * .50f - 10).toInt(), maxOf(1, (ROW * s).toInt()), row.first, row.third) }
         val bx = px + Math.round(pw * .56f)
-        g.text(font, "Most caught", bx, py + 22, 0xFFDDDDDD.toInt())
+        val chartTop = apiCaptures(g, mx, my, bx, py + 22) + 10
+        g.text(font, "Most caught", bx, chartTop, 0xFFDDDDDD.toInt())
         val top = byCritter.entries.sortedByDescending { it.value }
         val max = top.firstOrNull()?.value ?: 1
         val barX = bx + 76
         val barW = px + pw - 50 - barX
-        var by = py + 35
+        var by = chartTop + 13
         for (entry in top) {
             if (by >= py + ph - 32) break
             g.text(font, colour(entry.key) + entry.key, bx, by, TEXT)
@@ -548,7 +628,29 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
                 "%,d personal catches. Repeats included; no loot shares.".format(entry.value))
             by += 11
         }
-        if (top.isEmpty()) g.text(font, "§7Nothing yet.", bx, by, MUTED)
+        if (top.isEmpty() && by < py + ph - 32) g.text(font, "§7Nothing yet.", bx, by, MUTED)
+    }
+
+    private fun apiCaptures(g: GuiGraphicsExtractor, mx: Int, my: Int, x: Int, y: Int): Int {
+        val snapshot = OwnStats.captures
+        val total = snapshot?.apiTotal?.let { "%,d".format(it) }
+            ?: if (OwnStats.loadingCaptures) "Loading…" else "—"
+        val rows = listOf("API Captures" to total) + SafariBiome.entries.map { biome ->
+            biome.label to (snapshot?.biomes?.get(biome)?.let { "%,d".format(it) } ?: "—")
+        }
+        val width = (px + pw - 12 - x).coerceAtLeast(1)
+        val scale = minOf(1f, width.toFloat() / rows.maxOf { (label, value) -> font.width(label) + font.width(value) + 12 })
+        val right = (width / scale).toInt()
+        val pose = g.pose()
+        pose.pushMatrix(); pose.translate(x.toFloat(), y.toFloat()); pose.scale(scale, scale)
+        rows.forEachIndexed { index, (label, value) ->
+            g.text(font, label, if (index == 0) 0 else 4, index * ROW, if (index == 0) GOLD else MUTED)
+            g.text(font, value, right - font.width(value), index * ROW, TEXT)
+        }
+        pose.popMatrix()
+        tip(g, mx, my, x, y, width, maxOf(1, (ROW * scale).toInt()), "API Captures",
+            "Capture totals from your selected Hypixel profile. Refreshes when you open Stats.")
+        return y + (rows.size * ROW * scale).toInt()
     }
 
     // ------------------------------------------------------------------ profit
@@ -606,16 +708,34 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
             cells.forEachIndexed { c, text -> centred(g, text, px + Math.round(pw * at[c]), y, colours[c]) }
         }
         scrollbar(g, offset, px + pw - 8)
-        val priceWidth = if (pw >= 340) 140 else 108
-        val timeframeWidth = if (pw >= 340) 120 else 102
-        button(g, mx, my, px + 14 + priceWidth, py + ph - 20, timeframeWidth, "Timeframe: ${profitTimeframe.name.lowercase()}") {
+        val available = (pw - 92).coerceAtLeast(3)
+        val priceWidth = minOf(140, available * 35 / 100).coerceAtLeast(1)
+        val timeframeWidth = minOf(120, available * 35 / 100).coerceAtLeast(1)
+        val sessionWidth = minOf(88, (available - priceWidth - timeframeWidth).coerceAtLeast(1))
+        val timeframeLabel = "Timeframe: ${profitTimeframe.name.lowercase()}"
+        val priceLabel = if (ConfigManager.runCoinsInstaSell) "Price: insta-sell" else "Price: sell offer"
+        val footerY = py + ph - 20
+        button(g, mx, my, px + 14 + priceWidth, footerY, timeframeWidth,
+            if (font.width(timeframeLabel) + 6 <= timeframeWidth) timeframeLabel else profitTimeframe.name.lowercase().replaceFirstChar(Char::uppercaseChar)) {
             profitTimeframe = ProfitTimeframe.entries[(profitTimeframe.ordinal + 1) % ProfitTimeframe.entries.size]
             scroll[Tab.PROFIT] = 0
         }
-        button(g, mx, my, px + 8, py + ph - 20, priceWidth, if (ConfigManager.runCoinsInstaSell) "Price: insta-sell" else "Price: sell offer") {
+        button(g, mx, my, px + 8, footerY, priceWidth,
+            if (font.width(priceLabel) + 6 <= priceWidth) priceLabel else priceLabel.substringAfter(": ").replaceFirstChar(Char::uppercaseChar)) {
             ConfigManager.runCoinsInstaSell = !ConfigManager.runCoinsInstaSell; ConfigManager.save()
             RunHistory.reprice()
         }
+        val sessionX = px + 20 + priceWidth + timeframeWidth
+        val newSessionLabel = cut("", "New session", (sessionWidth - 6).coerceAtLeast(1))
+        button(g, mx, my, sessionX, footerY, sessionWidth, newSessionLabel) {
+            val send: (Component) -> Unit = { minecraft.player?.sendSystemMessage(it) }
+            if (RunHistory.startNewSession(send, send) == 1) {
+                profitTimeframe = ProfitTimeframe.SESSION
+                selectedProfitSession = RunHistory.sessionStarts.size
+                scroll[Tab.PROFIT] = 0
+            }
+        }
+        tip(g, mx, my, sessionX, footerY, sessionWidth, 15, "New session", "Save the current profit session and start a new one.")
     }
 
     // ------------------------------------------------------------------ widgets
@@ -687,15 +807,7 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
         return prefix + shown.trimEnd() + "…"
     }
 
-    override fun keyPressed(event: KeyEvent): Boolean {
-        if(dexMenu && event.key()==InputConstants.KEY_ESCAPE) { dexMenu=false;return true }
-        return super.keyPressed(event)
-    }
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        if(dexMenu) {
-            if(event.button()==InputConstants.MOUSE_BUTTON_LEFT) hits.firstOrNull { it.contains(event.x(),event.y()) }?.let { it.action();return true }
-            dexMenu=false;return true
-        }
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) scrollHandle?.takeIf { it.tab == tab &&
             event.x() >= it.x - 4 && event.x() < it.x + 6 && event.y() >= it.track.top && event.y() < it.track.bottom }?.let { handle ->
             val top = handle.track.thumbTop(scroll[tab] ?: 0)
@@ -719,7 +831,6 @@ class HistoryScreen(private val parent: Screen?, private var tab: Tab = Tab.RUNS
         return super.mouseReleased(event)
     }
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        if(dexMenu) { dexMenuScroll=(dexMenuScroll-scrollY.toInt()).coerceIn(0,SparklingDexType.entries.size-dexVisible);return true }
         if (scrollY == 0.0) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
         scroll[tab] = ((scroll[tab] ?: 0) + if (scrollY > 0) -3 else 3).coerceAtLeast(0)
         return true

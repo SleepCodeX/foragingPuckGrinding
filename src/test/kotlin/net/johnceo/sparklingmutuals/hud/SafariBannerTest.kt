@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.nio.file.Files
 import java.util.Properties
 
 class SafariBannerTest {
@@ -40,6 +41,38 @@ class SafariBannerTest {
         queue.tick(5_000)
         assertEquals(listOf("gems", "finish gems", "catch", "finish catch", "warp"), events)
     }
+    @Test fun `a queued discovery does not start during the lottery lead in or the reels`() {
+        val queue = AlertSequence()
+        var sounds = 0
+        queue.submit("sparkling", 2_000, "Doomspiral") { sounds++ }
+        queue.tick(0, paused = true)
+        queue.tick(4_000, paused = true)
+        queue.tick(8_900, paused = true)
+        assertEquals(0, sounds)
+        queue.tick(8_950)
+        queue.tick(9_000)
+        assertEquals(1, sounds)
+    }
+
+    @Test fun `disabling features preserves both active and pending coin celebrations`() {
+        val queue = AlertSequence()
+        val events = mutableListOf<String>()
+        val coins = "coins"
+        queue.submit(coins, 500, 7, finish = { events.add("finish 7") }) { events.add("start 7") }
+        queue.submit("banner", 500) { fail<Unit>("disabled banner") }
+        queue.submit(coins, 500, 8, finish = { events.add("finish 8") }) { events.add("start 8") }
+
+        queue.tick(0)
+        queue.reset(except = coins)
+        assertEquals(listOf("start 7"), events)
+        queue.tick(500)
+        assertEquals(listOf("start 7", "finish 7", "start 8"), events)
+
+        queue.reset()
+        assertEquals(listOf("start 7", "finish 7", "start 8", "finish 8"), events)
+        assertFalse(queue.busy)
+    }
+
     @Test fun `sound only waits its turn and stale requests can be skipped`() {
         val queue = AlertSequence()
         val events = mutableListOf<String>()
@@ -76,7 +109,7 @@ class SafariBannerTest {
         val settings=SafariSettings();val pages=SettingsCatalog(settings).pages
         fun all(rows: List<SettingsCatalog.Row>): List<SettingsCatalog.Row> = rows.flatMap { listOf(it)+all(it.children) }
         val banner=all(pages.single { it.name=="Banner" }.rows)
-        assertTrue(banner.any { it.name=="Bottom timer bar" })
+        assertTrue(banner.any { it.name=="Bottom countdown bar" })
         assertEquals(BannerKind.entries.count { it.supported },banner.count { it.owner is BannerOption && it.name=="Enabled" })
         assertTrue(all(pages.single { it.name=="ESP" }.rows).none { it.name.contains("banner",true) || it.name.endsWith("HUD",true) })
         val appearance=all(pages.single { it.name=="Customization" }.rows)
@@ -86,5 +119,31 @@ class SafariBannerTest {
         assertSame(settings.customization.alert,settings.safari.alerts.appearance)
         settings.banner.encounters.food.enabled=false;settings.apply();ConfigManager.init(dir)
         assertFalse(BannerConfig.options.getValue(BannerKind.BIRD_FOOD).enabled)
+    }
+    @Test fun `Hideyho location is restored once in Full and preserved by Standard settings`() {
+        val path = dir.resolve("sparkling-mutuals.properties")
+        val enabled = "banner.hideyho_location.enabled"
+        Files.writeString(path, "$enabled=false\nbanner.hideyho_location.text=Custom <LOCATION>\n")
+        ContestConfig.init(dir)
+        ConfigManager.init(dir, "4.4.5")
+        val settings = SafariSettings()
+        val row = SettingsCatalog(settings).locate(SettingsTarget("Banner", listOf("encounters", "hideyho", "enabled")))?.second?.last()
+        if (SafariSettings.standardEdition) {
+            assertNull(row)
+            assertFalse(BannerKind.HIDEYHO_LOCATION.supported)
+            ConfigManager.saveSettings()
+            ConfigManager.resetSettings()
+        } else {
+            assertEquals(true, row?.read())
+            row!!.write(false)
+            assertTrue(settings.banner.apply())
+            ConfigManager.saveSettings()
+            ConfigManager.init(dir, "4.4.5")
+            assertFalse(BannerConfig.options.getValue(BannerKind.HIDEYHO_LOCATION).enabled)
+        }
+        val saved = Properties().apply { Files.newInputStream(path).use(::load) }
+        assertEquals("false", saved.getProperty(enabled))
+        assertEquals("Custom <LOCATION>", saved.getProperty("banner.hideyho_location.text"))
+        assertEquals(if (SafariSettings.standardEdition) null else "true", saved.getProperty(BannerConfig.HIDEYHO_MIGRATION))
     }
 }

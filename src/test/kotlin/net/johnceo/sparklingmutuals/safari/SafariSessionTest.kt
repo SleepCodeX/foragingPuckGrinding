@@ -2,10 +2,25 @@ package net.johnceo.sparklingmutuals.safari
 
 import net.johnceo.sparklingmutuals.config.ConfigManager
 import net.johnceo.sparklingmutuals.safari.completion.SafariPersonalBests
+import net.johnceo.sparklingmutuals.safari.esp.SafariEspRules
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class SafariSessionTest {
+    @Test fun `the western Forest canopy and the Cavern below map to different biomes`() {
+        val locations = listOf(
+            Triple(-54.814, 96.0, 41.162) to SafariBiome.FOREST,
+            Triple(-57.0, 93.0, 52.0) to SafariBiome.FOREST,
+            Triple(-54.814, 48.0, 41.162) to SafariBiome.CAVERN,
+            Triple(-60.0, 94.0, 51.0) to SafariBiome.CAVERN
+        )
+        for ((coordinate, biome) in locations) {
+            val (x, y, z) = coordinate
+            assertEquals(biome, SafariBiome.mapped(SafariAreaMap.biomeAt(x, y, z)), "$coordinate player biome")
+            assertEquals(biome, SafariEspRules.critterBiomeAt(x, y, z), "$coordinate critter biome")
+        }
+    }
+
     @Test fun `quoted multiline player chat cannot create catches entries or personal bests`() {
         for (prefix in listOf("Party > [VIP] Test:", "Guild > Test:", "Officer > Test:", "Co-op > Test:",
             "From [MVP+] Test:", "To Test:", "[MVP+] Test [GUILD]:", "Test:", "<Test>")) {
@@ -137,5 +152,34 @@ class SafariSessionTest {
         run.record(SafariCatch.parse("LOOT SHARE! You received 2x Honeybug Shard from TestPlayer catching a Honeybug!")!!)
         assertEquals(2, run.count("Honeybug"))
         assertEquals(1, run.progress(SafariBiome.FOREST.critters, false))
+    }
+
+    @Test fun `a summoned Safari arrival cannot set records even after paying for a ticket`() {
+        val ledger = SafariLedger()
+        fun chat(line: String, at: Long) {
+            SafariMessages.lines(line).forEach { ledger.warpChat(it, "_cj", at) }
+        }
+        chat("-----------------------------\\nParty Leader, §6[MVP++] oJakey, summoned you to their server.\\n-----------------------------", 1000)
+        ledger.worldChanged(1900)
+        chat("ᛜ §a_cj joined the Critter Safari.", 2000)
+        ledger.update(SafariLocation.INSIDE, null, 2200)
+        val run = ledger.current!!
+        run.entry.admission = "[NPC] Safari Manager: Looks good to me. Have fun out there!"
+        run.entry.chat("HOTSPOT! Your Hunting Hotspot is the Haunted Biome!")
+        val catch = "LOOT SHARE! You received a Doomspiral Shard from Friend catching a Doomspiral!"
+        run.record(SafariCatch.parse(catch)!!)
+        val bests = SafariPersonalBests()
+        ledger.pbRun?.let { bests.captureFeedback(catch, it, 40000, "_cj") }
+        assertNull(ledger.pbRun)
+        assertEquals(1, run.count("Doomspiral"))
+        assertTrue(bests.trackedResponse("Friend", "Doomspiral").endsWith("Not recorded yet"))
+
+        ledger.worldChanged(50000)
+        ledger.arrive(51000)
+        assertNull(ledger.pbRun, "an unconfirmed visit cannot time PBs")
+        chat("Party > Friend: Party Leader, oJakey, summoned you to their server.", 51001)
+        chat("ᛜ _cj joined the Critter Safari.", 51002)
+        ledger.current!!.entry.admission = "[NPC] Safari Manager: I already saw your ticket, so you're free to go."
+        assertNotNull(bests.captureFeedback(catch, ledger.pbRun!!, 82000, "_cj"))
     }
 }

@@ -1,5 +1,6 @@
 package net.johnceo.sparklingmutuals.safari.completion
 
+import net.johnceo.sparklingmutuals.config.BiomeObjectiveConfig
 import net.johnceo.sparklingmutuals.safari.PartySparklingState
 import net.johnceo.sparklingmutuals.safari.SafariBiome
 import net.johnceo.sparklingmutuals.safari.SafariMode
@@ -10,11 +11,18 @@ import net.johnceo.sparklingmutuals.safari.SafariRun
 class SafariCompletionEvents(private val clock: () -> Long = System::currentTimeMillis) {
     private data class Departure(val mode: SafariMode,val needed: Set<String>,val until: Long)
     private val departures=mutableMapOf<SafariBiome,Departure>()
+    // Retained only when every variable-population critter was verified while inside the biome.
+    private val fullClearDepartures = mutableSetOf<SafariBiome>()
     private var hideyhoDialogueAt: Long?=null
     fun hideyhoDialogue(now: Long) { hideyhoDialogueAt=now }
     fun pendingDeparture(biome: SafariBiome) = departures[biome]?.let { clock()<=it.until } == true
     private fun rememberDeparture(run: SafariRun, biome: SafariBiome, mode: SafariMode, party: PartySparklingState) {
         if(run.lastBiome!=biome) return
+        fullClearDepartures.remove(biome)
+        if (mode == SafariMode.FULL_CLEAR && run.hasCaptureEvidence(biome) && biome != SafariBiome.FOREST &&
+            biome.critters.filterNot { it.name in SafariFullClear.maximumCaptures }.all { run.captureComplete(it.name) }) {
+            fullClearDepartures.add(biome)
+        }
         departures.remove(biome)
         val special=when(biome) {
             SafariBiome.FOREST -> setOf("Bluebird","Parakeet","Macaw")
@@ -28,36 +36,49 @@ class SafariCompletionEvents(private val clock: () -> Long = System::currentTime
         if(!pending || !run.hasCaptureEvidence(biome) || mode==SafariMode.SPARKLING && !party.ready) return
         val others=biome.critters.filter { it.name !in special && (mode!=SafariMode.SPARKLING || party.needs(it.name)) }
         if(run.completed(mode,others,party,localOnly=true)!=others.size ||
-            mode==SafariMode.UNIQUE && others.any { party.needs(it.name) && !run.sparklingComplete(it.name,party,true) }) return
+            mode==SafariMode.UNIQUE && others.any { BiomeObjectiveConfig.requiresUniqueCheck(it.name, party) && !run.sparklingComplete(it.name,party,true) }) return
         // A full feeder batch can take longer than a short travel grace; retain its actual source proof.
-        departures[biome]=Departure(mode,biome.critters.filter { party.needs(it.name) }.map { it.name }.toSet(),
+        departures[biome]=Departure(mode,neededChecks(biome, mode, party),
             if(biome==SafariBiome.FOREST) Long.MAX_VALUE else clock()+30_000)
     }
     private fun departureComplete(run: SafariRun,biome: SafariBiome,mode: SafariMode,party: PartySparklingState): Boolean {
         val saved=departures[biome] ?: return false
         if(!pendingDeparture(biome) || saved.mode!=mode ||
-            saved.needed!=biome.critters.filter { party.needs(it.name) }.map { it.name }.toSet() ||
-            biome.critters.any { run.sparklePending(it.name) }) return false
+            saved.needed!=neededChecks(biome, mode, party) ||
+            run.uncaughtSparkling(biome, mode)) return false
         if(biome==SafariBiome.HAUNTED) return run.count("Hideyho")>0
         val birds=biome.critters.filter { it.name in setOf("Bluebird","Parakeet","Macaw") &&
             (mode!=SafariMode.SPARKLING || party.needs(it.name)) }
-        return run.birdSpawnsComplete(localOnly=true) && run.completed(mode,birds,party,localOnly=true)==birds.size
+        val sourcesComplete = if (mode == SafariMode.UNIQUE) run.canReportBiome(biome, party, mode)
+            else run.birdSpawnsComplete(localOnly = true)
+        return sourcesComplete && run.completed(mode,birds,party,localOnly=true)==birds.size
     }
+    private fun neededChecks(biome: SafariBiome, mode: SafariMode, party: PartySparklingState) = biome.critters.filter {
+        if (mode == SafariMode.UNIQUE) BiomeObjectiveConfig.requiresUniqueCheck(it.name, party) else party.needs(it.name)
+    }.map { it.name }.toSet()
     private val announced = mutableMapOf<SafariBiome, SafariMode?>()
     private val pending = mutableSetOf<SafariBiome>()
     private var alerted = false
-    fun reopen(biome: SafariBiome) { announced.remove(biome); pending.remove(biome); alerted = false }
+    fun reopen(biome: SafariBiome) {
+        announced.remove(biome); pending.remove(biome); fullClearDepartures.remove(biome); alerted = false
+    }
     /** Local clearing can trigger supplies even if a teammate's report suppresses our announcement. */
     fun locallyComplete(run: SafariRun, biome: SafariBiome, mode: SafariMode, party: PartySparklingState): Boolean {
-        if (run.endedAt!=null || !run.hasCaptureEvidence(biome) || run.hasUnusedStartingForBiome(biome) ||
+        if (run.endedAt!=null || !run.hasCaptureEvidence(biome) || run.hasUnusedStartingForBiome(biome, mode, party) ||
             mode == SafariMode.SPARKLING && !party.ready) return false
-        if(run.lastBiome!=biome) return departureComplete(run,biome,mode,party)
+        if (run.lastBiome != biome) {
+            if (mode == SafariMode.FULL_CLEAR && biome in fullClearDepartures)
+                return biome.critters.all { run.captureComplete(it.name) }
+            return departureComplete(run,biome,mode,party)
+        }
         val targets = biome.critters.filter { mode != SafariMode.SPARKLING || party.needs(it.name) }
         return run.completed(mode, targets, party, localOnly = true) == targets.size &&
             (mode != SafariMode.UNIQUE || allNeededChecked(run, biome, party, localOnly = true))
     }
     fun allNeededChecked(run: SafariRun, biome: SafariBiome, party: PartySparklingState, localOnly: Boolean = false) =
-        party.ready && biome.critters.none { party.needs(it.name) && !run.sparklingComplete(it.name, party, localOnly) }
+        biome.critters.none {
+            BiomeObjectiveConfig.requiresUniqueCheck(it.name, party) && (!party.ready || !run.sparklingComplete(it.name, party, localOnly))
+        }
 
     /** Completion feedback belongs to each client even when a peer sent the shared biome report first. */
     fun armSharedClearReminder(run: SafariRun, biome: SafariBiome, mode: SafariMode, party: PartySparklingState, now: Long) {
@@ -66,14 +87,14 @@ class SafariCompletionEvents(private val clock: () -> Long = System::currentTime
     }
     fun chatReportAllowed(biome: SafariBiome, mode: SafariMode) =
         biome != SafariBiome.ICY || mode != SafariMode.UNIQUE
+
+    fun reportReady(run: SafariRun, biome: SafariBiome, mode: SafariMode, party: PartySparklingState): Boolean =
+        (mode != SafariMode.SPARKLING || biome.critters.any { party.needs(it.name) }) &&
+            run.canReportBiome(biome, party, mode) && locallyComplete(run, biome, mode, party)
+
     fun announcement(run: SafariRun, biome: SafariBiome, mode: SafariMode, party: PartySparklingState, enabled: Boolean = true): String? {
         rememberDeparture(run,biome,mode,party)
-        if (!enabled || mode == SafariMode.SPARKLING && biome.critters.none { party.needs(it.name) }) {
-            pending.remove(biome)
-            return null
-        }
-        if (!run.canReportBiome(biome, party, mode)) { pending.remove(biome); return null }
-        if (!locallyComplete(run, biome, mode, party)) {
+        if (!enabled || !reportReady(run, biome, mode, party)) {
             pending.remove(biome)
             return null
         }
